@@ -593,8 +593,8 @@ analyze_kaplan_meier <- function(data, roles, options) {
   plot_data <- data.frame(Time = sm$time, Survival = sm$surv, Lower = sm$lower, Upper = sm$upper,
                           Stratum = if (is.null(sm$strata)) "All rows" else as.character(sm$strata))
   med_table <- survival_summary_table(model, confidence_level(options), nzchar(group))
-  # Which value counts as the event is the single easiest thing to get backwards
-  # in a survival analysis, and getting it backwards inverts the curve without
+  # Which value counts as the event is the single easiest thing to get backward
+  # in a survival analysis, and getting it backward inverts the curve without
   # producing any error. The engine states its choice in the checks table rather
   # than leaving it in extras where a reader has to go looking.
   checks <- check_row(
@@ -667,7 +667,7 @@ future_time_points <- function(values, horizon) {
   if (horizon < 1L) return(values[0])
   if (inherits(values, "Date")) {
     # Monthly data is the common case and a median gap of 30.4 days walks the
-    # day of the month backwards over a long projection. When the column looks
+    # day of the month backward over a long projection. When the column looks
     # monthly, continue it with calendar months instead of a day count.
     calendar <- as.POSIXlt(values)
     month_index <- (calendar$year + 1900L) * 12L + calendar$mon

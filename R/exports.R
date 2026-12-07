@@ -6,7 +6,7 @@
 #
 # The reproduction script is the one that carries the most weight. It is built
 # from strings the engine recorded while it was working, not reconstructed
-# afterwards from the output, and it is meant to run in a plain R session with
+# afterward from the output, and it is meant to run in a plain R session with
 # no part of this app loaded. Where an engine cannot express a step faithfully in
 # a few lines, the script says so rather than approximating it.
 
@@ -247,7 +247,7 @@ write_report <- function(result, narrative, path, format = "html", accessible = 
 #
 # The reproduction script is the strongest claim this app makes, so it is
 # assembled from the same strings the engine recorded while it worked rather
-# than rebuilt afterwards from the result. Anything the script cannot express
+# than rebuilt afterward from the result. Anything the script cannot express
 # faithfully is left out rather than approximated.
 reproduction_script <- function(result) {
   header <- c(

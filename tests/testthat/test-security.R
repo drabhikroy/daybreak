@@ -31,21 +31,21 @@ testthat::test_that("r_str and bt return every name unchanged after parsing", {
   }
 })
 
-testthat::test_that("a crafted column name cannot run code from the exported script", {
+testthat::test_that("a hostile column name cannot run code from the exported script", {
   # This name leaves the surrounding call syntactically valid if it is pasted
   # between plain quotes, so an unescaped script would run the payload. The
   # marker is assembled at run time so it never appears in the name itself.
-  crafted <- 'x"]], cat(paste0("PW", "NED"), file = stderr()), df[["x'
-  data <- hostile_frame(crafted)
+  hostile_name <- 'x"]], cat(paste0("PW", "NED"), file = stderr()), df[["x'
+  data <- hostile_frame(hostile_name)
   for (method in c("one_sample_t", "independent_t", "correlation")) {
     roles <- switch(method,
-      one_sample_t = list(outcome = crafted),
-      independent_t = list(outcome = crafted, group = "grp"),
-      correlation = list(variables = c(crafted, crafted))
+      one_sample_t = list(outcome = hostile_name),
+      independent_t = list(outcome = hostile_name, group = "grp"),
+      correlation = list(variables = c(hostile_name, hostile_name))
     )
     if (method == "correlation") {
       data$second <- stats::rnorm(nrow(data))
-      roles <- list(variables = c(crafted, "second"))
+      roles <- list(variables = c(hostile_name, "second"))
     }
     output <- replay_script(run_analysis(method, data, roles, list()), data)
     testthat::expect_false(any(grepl("^PWNED", output)), info = method)

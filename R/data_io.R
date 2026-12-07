@@ -117,14 +117,14 @@ read_uploaded_data <- function(path, original_name, sheet = NULL,
   clean_imported_data(x)
 }
 
-# R releases before 4.4.0 can run code hidden in a crafted .rds or .RData file
+# R releases before 4.4.0 can run code hidden in a malicious .rds or .RData file
 # while it is being read (CVE-2024-27322). Data and session files are exactly
 # the kind of thing people send each other, so on an affected R the app
 # declines to open them and says how to proceed, instead of trusting the file.
 require_safe_deserialization <- function(what, version = getRversion()) {
   if (version < "4.4.0") {
     stop(sprintf(
-      "Opening %s needs R 4.4.0 or later. Earlier versions of R can run code hidden inside a crafted file of this kind. Update R, or save the data as a CSV file and open that instead.",
+      "Opening %s needs R 4.4.0 or later. Earlier versions of R can run code hidden inside a malicious file of this kind. Update R, or save the data as a CSV file and open that instead.",
       what
     ))
   }

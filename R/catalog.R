@@ -433,7 +433,7 @@ ANALYSES <- list(
   ),
   # Time to event. Both methods need a status column, and the engine states
   # which value it is treating as the event, since that is the single easiest
-  # thing to get backwards in survival analysis.
+  # thing to get backward in survival analysis.
   kaplan_meier = method(
     "kaplan_meier", "Kaplan-Meier survival analysis", "Study events over time",
     "How does time to an event differ across groups?",

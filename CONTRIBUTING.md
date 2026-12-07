@@ -35,8 +35,10 @@ Reader-facing text and source comments follow the same rules, and
 
 - No contractions.
 - No em dashes or en dashes.
-- A banned word list, including all inflections. Read the test for the current
-  list.
+- None of the blocked words, in any form, and American spelling throughout.
+  These rules live in `house-standards/`, the copy every app carries, so
+  change them in the house-standards repository; this app's settings are in
+  `standards.config.json`.
 - Comments explain why a choice was made, not what the line does.
 
 If a pattern has to match text containing a contraction, as the Ollama error

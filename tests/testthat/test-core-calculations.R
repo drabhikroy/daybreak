@@ -178,7 +178,7 @@ testthat::test_that("the moderation model centers its numeric predictors", {
 })
 
 testthat::test_that("fitting a tree leaves the caller's random stream alone", {
-  # rpart draws from the random stream during its own cross-validation, so the
+  # rpart uses the random stream during its own cross-validation, so the
   # fit has to run inside with_local_seed like every other randomized step.
   iris_data <- load_sample("iris")
   set.seed(123)

@@ -396,7 +396,8 @@ every palette against every surface it can sit on, and reads the
 stylesheet for touch target sizes, so the accessibility claims in this
 file are measured and not asserted. `test-security.R` runs every method
 again with column names built to break out of their quoting.
-`test-writing.R` holds the prose rules. `test-interface.R` fails when
+`test-writing.R` runs the house writing standards from `house-standards/`,
+the copy every app in the portfolio carries. `test-interface.R` fails when
 the server sends a message the page has no handler for.
 
 The browser script has its own check, which needs Node:

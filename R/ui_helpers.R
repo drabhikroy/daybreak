@@ -1032,7 +1032,7 @@ landing_quick_start_ui <- function() {
         span(class = "quick-start-go", "Run it", icon_svg("arrow"))
       )
     })),
-    p(class = "quick-start-note", "Each one opens with its columns already assigned. Change anything afterwards. ",
+    p(class = "quick-start-note", "Each one opens with its columns already assigned. Change anything afterward. ",
       tags$a(href = "#tour-panel", class = "quick-start-tour", role = "button", "New here? Take the two-minute walkthrough."))
   )
 }
@@ -1496,7 +1496,7 @@ GLOSSARY <- list(
   c("Bayes factor", "How much better one account predicts the data than another, as a ratio. A value of 10 for a difference means the rows are ten times more expected if there is a difference than if there is none. Unlike a p-value, it can also favor there being no effect."),
   c("Standard error", "How much an estimate would bounce around from one sample to the next. Smaller is steadier."),
   c("Residual", "What is left of an outcome after a model has made its prediction: the actual value minus the predicted one."),
-  c("Holdout rows", "Rows set aside before a prediction model is built and used only to test it afterwards, so the score reflects cases the model has not seen."),
+  c("Holdout rows", "Rows set aside before a prediction model is built and used only to test it afterward, so the score reflects cases the model has not seen."),
   c("Heterogeneity", "In a meta-analysis, the extent to which studies disagree by more than chance alone would produce.")
 )
 

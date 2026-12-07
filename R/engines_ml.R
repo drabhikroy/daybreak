@@ -190,8 +190,8 @@ check_holdout_factor_levels <- function(training, holdout, predictors) {
 # and none of them copes with a column name that needs backticks: rpart loses
 # the column during its label lookup and ranger refuses the formula outright.
 # These three methods therefore fit on short internal names, x1 to xk for the
-# predictors and .outcome for the outcome, and translate importance back to the
-# reader's column names afterwards. Nothing the reader sees changes.
+# predictors and .outcome for the outcome, and map importance back to the
+# reader's column names afterward. Nothing the reader sees changes.
 model_view <- function(frame, outcome, predictors) {
   internal <- sprintf("x%d", seq_along(predictors))
   view <- data.frame(.outcome = frame[[outcome]])

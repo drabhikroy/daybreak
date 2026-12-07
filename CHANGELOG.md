@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+- Help and messages use American spelling and plainer words, for example
+  "afterward" and "malicious file".
+- Every GitHub Action is pinned to a full commit, the workflows can only read
+  the repository except where they publish, and Dependabot watches the
+  workflow actions.
+- The writing test, `tests/testthat/test-writing.R`, runs the shared house
+  standards from `house-standards/`, the copy every app in the portfolio
+  carries, with this app's settings in `standards.config.json`. It reads files
+  as UTF-8, so it passes under any locale.
+
 ## 1.0.0 - 2026-11-16
 
 - Added a second evidence check. One-sample, independent, and paired t tests,

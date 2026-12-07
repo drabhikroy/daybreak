@@ -256,7 +256,7 @@ LOCAL_MODEL_SECTIONS <- c(
 
 # The source is handed over with headings rather than as one block of text.
 # Labeling it is what lets the instruction "keep these five headings" be
-# checked afterwards instead of merely requested.
+# checked afterward instead of merely requested.
 local_model_source <- function(explanation) {
   paste(
     paste0(LOCAL_MODEL_SECTIONS[1], "\n", explanation$question),
