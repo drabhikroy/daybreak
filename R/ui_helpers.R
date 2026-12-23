@@ -23,6 +23,11 @@ icon_svg <- function(name) {
     data = '<ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"></path>',
     chart = '<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"></path>',
     save = '<path d="M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7"></path>',
+    plus = '<path d="M12 5v14M5 12h14"></path>',
+    tag = '<path d="M4 4h8l8 8-8 8-8-8z"></path><path d="M8.5 8.5h.01"></path>',
+    filter = '<path d="M4 5h16l-6 8v6l-4-2v-4z"></path>',
+    stack = '<path d="M12 4 3 9l9 5 9-5zM3 14l9 5 9-5"></path>',
+    plan = '<path d="M4 20V4M4 20h16M7 15c4 0 4-8 12-9"></path>',
     download = '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"></path>',
     check = '<path d="M20 6 9 17l-5-5"></path>',
     palette = '<path d="M12 3a9 9 0 1 0 0 18h1.4a2.1 2.1 0 0 0 0-4.2H12a1.7 1.7 0 0 1 0-3.4h2.2A6.8 6.8 0 0 0 21 6.6 3.6 3.6 0 0 0 17.4 3H12Z"></path><circle cx="7.4" cy="9" r="1"></circle><circle cx="10" cy="6.4" r="1"></circle><circle cx="14" cy="6.2" r="1"></circle>',
@@ -160,6 +165,12 @@ method_feasibility <- function(method_spec, data) {
   }
   if (method_spec$id == "meta_analysis" && length(sig$numeric) < 2L) {
     reasons <- c(reasons, "It needs one numeric column of effects and one of standard errors.")
+  }
+  if (method_spec$id %in% c("pooled_linear", "pooled_logistic") && !anyNA(data)) {
+    reasons <- c(reasons, "It is for data with missing values, and this file has none.")
+  }
+  if (method_spec$family == "Use survey weights" && !any(grepl("weight|wgt|wt$|^pw$|pweight", names(data), ignore.case = TRUE))) {
+    reasons <- c(reasons, "It needs a survey weight, and no column here is named like one.")
   }
   if (method_spec$id == "mcnemar" && sum(observed_counts == 2L) < 2L) {
     reasons <- c(reasons, "It needs two different binary columns.")
@@ -349,8 +360,15 @@ sample_role_defaults <- function(sample_id, method_id) {
     ),
     bcg = list(
       meta_analysis = list(effect = "log_risk_ratio", se = "standard_error", study = "study")
+    ),
+    schools = list(
+      survey_means = list(variables = c("score_2000", "met_growth_target"), group = "", weights = "weight", strata = "level", psu = ""),
+      survey_linear = list(outcome = "score_2000", predictors = c("free_meals_percent", "level"), weights = "weight", strata = "level", psu = ""),
+      survey_logistic = list(outcome = "met_growth_target", predictors = c("free_meals_percent", "score_1999"), weights = "weight", strata = "level", psu = "")
     )
   )
+  defaults$air$pooled_linear <- list(outcome = "Ozone", predictors = c("Temp", "Wind", "Solar.R"), auxiliary = "Month")
+  defaults$lung$table_one <- list(variables = c("age", "karno", "celltype", "prior"), group = "trt")
   if (!length(sample_id) || !length(method_id) || !sample_id %in% names(defaults)) return(list())
   defaults[[sample_id]][[method_id]] %||% list()
 }
@@ -416,6 +434,7 @@ default_role_values <- function(method_spec, data, sample_id = NULL, method_id =
                           column = "group|condition|treatment|class|category|type|sex|gender|department|dept",
                           before = "before|pre|baseline|first|wave1|time1",
                           after = "after|post|follow|second|wave2|time2",
+                          weights = "weight|wgt|pweight|^pw$",
                           "")
         match <- if (nzchar(pattern)) preferred_name(available, pattern) else character(0)
         value <- if (length(match)) match else head(available, 1L)
@@ -430,7 +449,7 @@ default_role_values <- function(method_spec, data, sample_id = NULL, method_id =
 # One input per role, built from the role type. Multi-select roles keep the
 # order they were chosen in, because for several methods the first predictor is
 # the one the figure and the headline coefficient come from.
-role_input <- function(role, data, current = NULL) {
+role_input <- function(role, data, current = NULL, labels = character(0)) {
   sig <- data_signature(data)
   choices <- role_choices(role$type, data)
   multiple <- role$type %in% c("numeric_many", "numeric_many_optional", "categorical_many", "predictors", "predictors_optional", "any_many")
@@ -466,7 +485,7 @@ role_input <- function(role, data, current = NULL) {
   }
   field_shell(
     div(tags$label(`for` = role$id, role$label),
-        selectizeInput(role$id, label = NULL, choices = choices, selected = selected,
+        selectizeInput(role$id, label = NULL, choices = label_choices(choices, labels), selected = selected,
                        multiple = multiple, width = "100%",
                        options = list(placeholder = if (multiple) "Choose columns" else "Choose a column",
                                       plugins = if (multiple) list("remove_button") else list()))),
@@ -505,6 +524,8 @@ analysis_options_ui <- function(method_id, data, ordinal_outcome = NULL) {
       )
     },
     factorial_anova = checkboxInput("factor_interaction", "Include the interaction between the first two factors", TRUE),
+    table_one = selectInput("table_one_center", "Numeric columns as", c("Mean and standard deviation" = "mean", "Median and quartiles" = "median")),
+    pooled_linear = pooling_options_ui(), pooled_logistic = pooling_options_ui(),
     pca = numericInput("components", "Components to retain in tables", 3, min = 1, step = 1),
     kmeans_clustering = tagList(numericInput("clusters", "Number of clusters", 3, min = 2, step = 1),
                                 numericInput("random_seed", "Random seed", 2026, min = 1, step = 1)),
@@ -550,7 +571,8 @@ analysis_options_ui <- function(method_id, data, ordinal_outcome = NULL) {
     "correlation", "partial_correlation", "linear_regression", "moderation",
     "logistic_regression", "poisson_regression", "negative_binomial",
     "multinomial_regression", "ordinal_regression", "hlm_linear", "hlm_logistic",
-    "growth_model", "kaplan_meier", "cox_regression", "time_series"
+    "growth_model", "kaplan_meier", "cox_regression", "time_series",
+    "survey_means", "survey_linear", "survey_logistic", "pooled_linear", "pooled_logistic"
   )
   if (is.null(specific) && !method_id %in% confidence_methods) return(NULL)
   div(class = "advanced-box",
@@ -559,6 +581,17 @@ analysis_options_ui <- function(method_id, data, ordinal_outcome = NULL) {
         div(class = "advanced-body", specific,
             if (method_id %in% confidence_methods) conf)
       ))
+}
+
+# Twenty copies is where the pooled intervals usually settle for a moderate
+# amount of missing data. The checks say so when a file needs more.
+pooling_options_ui <- function() {
+  tagList(
+    div(class = "two-up",
+        numericInput("pool_copies", "Completed copies", 20, min = 2, max = 200, step = 5),
+        numericInput("pool_passes", "Passes per copy", 10, min = 1, max = 100, step = 1)),
+    numericInput("random_seed", "Random seed", 2026, min = 1, step = 1)
+  )
 }
 
 # The prediction settings all affect reproducibility, so the seed sits beside
@@ -620,7 +653,7 @@ collect_options <- function(input) {
            "rotation", "factor_method", "estimator", "missing_method", "ordered", "ordinal_order", "bootstrap", "reml",
            "growth_random_slope", "ar_p", "ar_d", "ar_q", "frequency", "forecast_horizon",
            "train_fraction", "tree_cp", "tree_minsplit", "forest_trees", "neighbors",
-           "elastic_alpha", "cv_folds", "naive_laplace", "dbscan_eps", "density_min_points")
+           "elastic_alpha", "cv_folds", "table_one_center", "pool_copies", "pool_passes", "naive_laplace", "dbscan_eps", "density_min_points")
   stats::setNames(lapply(ids, function(id) input[[id]]), ids)
 }
 
@@ -750,6 +783,12 @@ method_visual_ui <- function(method) {
     cox_regression = '<path class="viz-axis" d="M35 9v51"/><path class="viz-muted-line" d="M12 19h31M12 15v8M43 15v8M27 34h32M27 30v8M59 30v8M18 49h25M18 45v8M43 45v8"/><circle class="viz-secondary" cx="27" cy="19" r="4"/><circle class="viz-primary" cx="44" cy="34" r="4"/><circle class="viz-muted" cx="31" cy="49" r="4"/>',
     equivalence = '<rect class="viz-secondary-soft" x="22" y="10" width="26" height="48" rx="3"/><path class="viz-muted-line" d="M35 8v52"/><path class="viz-trend" d="M27 34h14"/><path class="viz-trend" d="M27 29v10M41 29v10"/><circle class="viz-primary" cx="34" cy="34" r="4"/>',
     agreement = '<rect class="viz-primary" x="9" y="9" width="15" height="15" rx="3"/><rect class="viz-secondary-soft" x="27" y="9" width="15" height="15" rx="3"/><rect class="viz-group" x="45" y="9" width="15" height="15" rx="3"/><rect class="viz-secondary-soft" x="9" y="27" width="15" height="15" rx="3"/><rect class="viz-primary" x="27" y="27" width="15" height="15" rx="3"/><rect class="viz-secondary-soft" x="45" y="27" width="15" height="15" rx="3"/><rect class="viz-group" x="9" y="45" width="15" height="15" rx="3"/><rect class="viz-secondary-soft" x="27" y="45" width="15" height="15" rx="3"/><rect class="viz-primary" x="45" y="45" width="15" height="15" rx="3"/>',
+    table_one = '<path class="viz-axis" d="M9 12h52M9 22h52M9 58h52"/><path class="viz-muted-line" d="M11 31h16M11 40h12M11 49h18"/><path class="viz-secondary-line" d="M36 31h7M36 40h7M36 49h7"/><path class="viz-trend" d="M51 31h8M51 40h8M51 49h8"/>',
+    survey_means = '<circle class="viz-secondary-soft" cx="17" cy="20" r="4"/><circle class="viz-secondary-soft" cx="17" cy="35" r="7"/><circle class="viz-secondary" cx="17" cy="54" r="5"/><path class="viz-muted-line" d="M27 21 41 31M27 35h13M27 52 41 39"/><circle class="viz-primary" cx="51" cy="35" r="10"/>',
+    survey_linear = '<path class="viz-axis" d="M8 58h54M9 58V10"/><path class="viz-trend" d="M12 50 59 17"/><circle class="viz-secondary-soft" cx="18" cy="39" r="7"/><circle class="viz-secondary" cx="29" cy="45" r="3"/><circle class="viz-primary-soft" cx="43" cy="22" r="6"/><circle class="viz-primary" cx="53" cy="28" r="3"/>',
+    survey_logistic = '<path class="viz-axis" d="M8 58h54M9 58V10"/><path class="viz-trend" d="M11 52c14 0 17-3 23-18 5-14 10-17 27-17"/><circle class="viz-secondary-soft" cx="18" cy="51" r="6"/><circle class="viz-secondary" cx="30" cy="51" r="2.5"/><circle class="viz-primary-soft" cx="53" cy="17" r="6"/><circle class="viz-primary" cx="41" cy="17" r="2.5"/>',
+    pooled_linear = '<path class="viz-axis" d="M8 58h54M9 58V10"/><path class="viz-muted-line" d="M12 53 59 14M12 47 59 22M12 50 59 12"/><path class="viz-trend" d="M12 50 59 17"/><circle class="viz-secondary" cx="20" cy="43" r="3"/><circle class="viz-group" cx="33" cy="37" r="3.5"/><circle class="viz-primary" cx="48" cy="23" r="3"/>',
+    pooled_logistic = '<path class="viz-axis" d="M8 58h54M9 58V10"/><path class="viz-muted-line" d="M11 53c12 0 14-4 20-18 6-15 12-19 30-19M11 50c17 0 20-3 26-16 5-12 10-14 24-14"/><path class="viz-trend" d="M11 52c14 0 17-3 23-18 5-14 10-17 27-17"/><circle class="viz-secondary" cx="19" cy="52" r="3"/><circle class="viz-group" cx="35" cy="33" r="3.5"/><circle class="viz-primary" cx="54" cy="17" r="3"/>',
     meta_analysis = '<path class="viz-axis" d="M40 8v52"/><path class="viz-muted-line" d="M14 15h30M22 26h34M10 37h26M24 48h22"/><rect class="viz-secondary" x="26" y="12" width="6" height="6"/><rect class="viz-secondary" x="35" y="22" width="8" height="8"/><rect class="viz-secondary" x="20" y="34.5" width="5" height="5"/><rect class="viz-secondary" x="31" y="44.5" width="7" height="7"/><path class="viz-primary" d="M24 58l8-4 8 4-8 4z"/>',
     time_series = '<path class="viz-axis" d="M7 58h56"/><path class="viz-secondary-line" d="M8 44 15 31 22 38 29 20 36 32 43 16 50 28"/><path class="viz-trend" d="M50 28 57 19 63 24"/><path class="viz-muted-line" d="M50 11v46"/>'
   )
@@ -1033,7 +1072,8 @@ landing_quick_start_ui <- function() {
       )
     })),
     p(class = "quick-start-note", "Each one opens with its columns already assigned. Change anything afterward. ",
-      tags$a(href = "#tour-panel", class = "quick-start-tour", role = "button", "New here? Take the two-minute walkthrough."))
+      tags$a(href = "#tour-panel", class = "quick-start-tour", role = "button", "New here? Take the two-minute walkthrough.")),
+    p(class = "quick-start-note", "No data yet? ", tags$a(href = "#plan-panel", class = "quick-start-tour", role = "button", "Work out how many people a study needs."))
   )
 }
 
@@ -1043,14 +1083,14 @@ landing_page_ui <- function() {
     div(
       class = "welcome-copy",
       div(class = "eyebrow", icon_svg("sun"), "Your data never leaves this computer"),
-      h1("From raw columns to a report you can read."),
-      p(sprintf("Bring a file and a question. Daybreak runs the analysis, tells you what it found in plain words, shows the numbers behind every sentence, and hands you a report and the R code. %d methods, from a simple average to a meta-analysis.", length(ANALYSES))),
+      h1("Statistics you can read."),
+      p(sprintf("Bring a file and a question. Daybreak runs the analysis, tells you what it found in plain words, and hands you a report in your paper's style. %d methods, from a simple average to a meta-analysis.", length(ANALYSES))),
       landing_quick_start_ui(),
       div(
         class = "welcome-points",
         div(class = "welcome-point", icon_svg("check"), span("Every estimate stays beside its interval, assumptions, and limits.")),
         div(class = "welcome-point", icon_svg("chart"), span("Figures use color, shape, and line style so color never carries meaning alone.")),
-        div(class = "welcome-point", icon_svg("download"), span("Reports, tables, figures, LaTeX, and reproducible R code are ready to download."))
+        div(class = "welcome-point", icon_svg("download"), span("Tables, figures, and results sentences export in APA, MLA, Chicago, AMA, or IEEE style."))
       )
     ),
     div(
@@ -1142,11 +1182,9 @@ accessible_explanation_ui <- function(explanation) {
       div(class = "everyday-answer", h3("What the data says"), p(explanation$bottom_line))
     ),
     div(class = "everyday-guide",
-      div(class = "everyday-guide-heading", strong("Read it one step at a time"), span("Figure, chance, and limits")),
+      div(class = "everyday-guide-heading", strong("Read it one step at a time"), span("Chance and limits")),
       div(
         class = "everyday-grid",
-        div(class = "everyday-card picture-card", span(class = "everyday-card-icon", icon_svg("chart")),
-            h3("How to read the figure"), p(explanation$picture)),
         div(class = "everyday-card certainty-card", span(class = "everyday-card-icon", icon_svg("spark")),
             h3("Could this be random?"), p(explanation$certainty)),
         div(class = "everyday-card boundary-card", span(class = "everyday-card-icon", icon_svg("help")),
@@ -1169,11 +1207,17 @@ local_rewrite_ui <- function() {
     uiOutput("local_restatement"))
 }
 
-result_table_section_ui <- function(title, data, open = FALSE) {
+# The engines name columns and terms for code. This is the version for people.
+readable_table <- function(data, predictors = character(0)) {
+  if (is.data.frame(data) && "Term" %in% names(data)) data$Term <- vapply(as.character(data$Term), ms_term, character(1), predictors = predictors, USE.NAMES = FALSE)
+  readable_headings(data)
+}
+
+result_table_section_ui <- function(title, data, open = FALSE, predictors = character(0)) {
   tags$details(
     class = "result-table-section", open = if (isTRUE(open) && !is.null(data) && nrow(data)) "open" else NULL,
     tags$summary(div(strong(title), span(if (is.null(data) || !nrow(data)) "No table" else sprintf("%s %s", nrow(data), if (nrow(data) == 1L) "row" else "rows")))),
-    div(class = "result-table-section-body", table_ui(data))
+    div(class = "result-table-section-body", table_ui(readable_table(data, predictors)))
   )
 }
 
@@ -1183,7 +1227,7 @@ result_table_section_ui <- function(title, data, open = FALSE) {
 DESCRIPTIVE_METHODS <- c(
   "descriptives", "frequencies", "missingness", "pca", "factor_analysis",
   "kmeans_clustering", "hierarchical_clustering", "dbscan_clustering",
-  "hdbscan_clustering", "reliability"
+  "hdbscan_clustering", "reliability", "table_one", "survey_means"
 )
 
 # The value that means "nothing going on" for a method. Ratios are compared
@@ -1207,6 +1251,11 @@ result_verdict <- function(result) {
   if (identical(ANALYSES[[result$method]]$kind, "machine_learning")) {
     return(list(tone = "summary", label = "Holdout score",
                 detail = "Judge this by its score on the rows held back for testing, shown below."))
+  }
+  # A structural model is judged by several scores at once, and its first path is
+  # often fixed in advance, so no single row can stand in for a verdict.
+  if (result$method %in% c("cfa", "sem", "time_series")) {
+    return(list(tone = "summary", label = "Fitted model", detail = "No single number sums this up. Read the fit scores and the paths or terms in the tables."))
   }
   # Equivalence turns the usual reading round: the good news is an interval
   # that stays inside a band, not one that clears zero.
@@ -1234,6 +1283,16 @@ result_verdict <- function(result) {
     list(tone = "unknown", label = "No evidence measure",
          detail = "This result does not carry a test or an interval to judge it by.")
   )
+}
+
+# A model has one row for each predictor and the headline can hold only one, so
+# the line under it says which one that is and where the others are.
+other_terms_note <- function(result) {
+  rows <- result$estimates
+  if (!"Term" %in% names(rows) || is.null(rows$Estimate) || result$method %in% c("moderation", "mediation", "cfa", "sem", "time_series")) return(NULL)
+  others <- sum(!grepl("Intercept|threshold|\\|", as.character(rows$Term), ignore.case = TRUE)) - 1L
+  if (others < 1L) return(NULL)
+  sprintf("This is the largest coefficient. The other %s in the table under Exact values.", if (others == 1L) "one is" else sprintf("%d are", others))
 }
 
 # The handful of numbers a reader would copy onto a slide. They are picked from
@@ -1280,7 +1339,7 @@ key_numbers <- function(result) {
       label <- switch(column[1], Correlation = "Correlation", Proportion = "Proportion", Omega_squared = "Omega squared",
                       if (length(named)) as.character(e[[named[1]]]) else if (ratio) sentence_case(ratio_noun(result$method)) else "Estimate")
       what <- intersect(c("Contrast", "Term", "Category"), names(e))
-      note <- if (length(what)) as.character(e[[what[1]]]) else if ("Reading" %in% names(e)) paste(tools::toTitleCase(as.character(e$Reading)), "agreement") else NULL
+      note <- if (length(what)) (if (what[1] == "Term") ms_term(as.character(e$Term), result$extras$predictors) else as.character(e[[what[1]]])) else if ("Reading" %in% names(e)) paste(tools::toTitleCase(as.character(e$Reading)), "agreement") else NULL
       if (identical(column[1], "Correlation")) note <- paste(e$Variable_1, "with", e$Variable_2)
       if (identical(column[1], "Omega_squared")) note <- "Share of variation tied to the groups"
       add(label, if (identical(column[1], "Proportion")) fmt_pct(e[[column[1]]]) else number(e[[column[1]]]), note)
@@ -1324,14 +1383,21 @@ verdict_icon <- function(tone) {
 answer_hero_ui <- function(result, accessible) {
   verdict <- result_verdict(result)
   tiles <- key_numbers(result)
+  headline <- verdict_sentence(result)
   div(
     class = paste("answer-hero", paste0("verdict-", verdict$tone)),
     div(class = "answer-hero-top",
         span(class = "verdict-chip",
              span(class = "verdict-mark", `aria-hidden` = "true", icon_svg(verdict_icon(verdict$tone))),
              verdict$label),
-        span(class = "answer-hero-method", ANALYSES[[result$method]]$name)),
-    p(class = "answer-hero-detail", verdict$detail),
+        span(class = "answer-hero-method", ANALYSES[[result$method]]$name),
+        div(class = "hero-actions",
+            actionButton("collect_result", tagList(icon_svg("plus"), span("Save to collection")), class = "hero-export"),
+            tags$button(type = "button", class = "btn hero-export", `data-open-result-tab` = "export",
+                        icon_svg("download"), span("Export for a paper")))),
+    # The named sentence leads and the general one explains the chip beside it.
+    if (!is.null(headline)) p(class = "answer-hero-headline", headline),
+    p(class = "answer-hero-detail", paste(c(verdict$detail, other_terms_note(result)), collapse = " ")),
     tags$dl(class = "key-numbers", lapply(tiles, function(tile) {
       div(class = "key-number",
           tags$dt(tile$label),
@@ -1357,19 +1423,21 @@ code_panel_ui <- function(result) {
       tags$pre(id = "result-code", class = "code-block", tabindex = "0", tags$code(paste(lines, collapse = "\n"))))
 }
 
-result_tabs_ui <- function(result, narrative, accessible, stale = FALSE) {
-  omitted <- result$n_omitted %||% 0L
+result_tabs_ui <- function(result, narrative, accessible, stale = FALSE, manuscript = list()) {
+  predictors <- as.character(unlist(result$extras[c("predictors", "focal", "moderator", "controls")]))
   div(class = "result-stack", `aria-live` = "polite",
       if (isTRUE(stale)) stale_result_banner(),
       answer_hero_ui(result, accessible),
+      # The figure follows the verdict because a pattern is quicker to see than
+      # to read, and the note under it says how to read this kind of figure.
       div(class = "result-reading-sequence",
-          accessible_explanation_ui(accessible),
-          narrative_ui(narrative),
           tags$section(class = "result-figure-section", `aria-labelledby` = "result-figure-title",
-              div(class = "result-column-heading", h2(id = "result-figure-title", "Pattern in the data"),
-                  p("Use the figure to see the pattern described above. Use the tables below for exact values.")),
+              div(class = "result-column-heading", h2(id = "result-figure-title", if (isTRUE(result$plot_kind %in% c("regression", "mixed", "logistic", "count_model"))) "How well the model fits" else "Pattern in the data")),
               div(class = "plot-card", role = "region", `aria-label` = "Statistical result figure",
-                  plotOutput("main_plot", height = "540px")))),
+                  plotOutput("main_plot", height = "480px")),
+              p(class = "figure-reading", strong("How to read it. "), figure_note(result, accessible$picture))),
+          accessible_explanation_ui(accessible),
+          narrative_ui(narrative)),
       div(class = "result-detail-heading",
           div(h2("More detail and files"), p("Open only the section you need."))),
       div(class = "result-tabs", role = "tablist", `aria-label` = "Result sections",
@@ -1396,15 +1464,20 @@ result_tabs_ui <- function(result, narrative, accessible, stale = FALSE) {
                                    "The reading above and the checks tab carry everything this method produces.",
                                    "table")
                   },
-                  result_table_section_ui("Estimates", result$estimates, open = TRUE),
+                  result_table_section_ui("Estimates", result$estimates, open = TRUE, predictors = predictors),
                   result_table_section_ui("Tests", result$tests),
                   result_table_section_ui("Model fit", result$fit),
-                  if (!is.null(result$evidence)) result_table_section_ui("Second evidence check", result$evidence)),
+                  if (!is.null(result$evidence)) result_table_section_ui("Second evidence check", result$evidence),
+                  # Tables the prose mentions, such as pair-by-pair rows, are
+                  # listed here so that a reader can go and look at them.
+                  lapply(names(supplementary_tables(result)), function(title) {
+                    result_table_section_ui(title, supplementary_tables(result)[[title]], predictors = predictors)
+                  })),
               local_rewrite_ui())),
       div(id = "result-panel-checks", class = "result-panel", role = "tabpanel", `aria-labelledby` = "result-tab-checks", `aria-hidden` = "true", check_cards_ui(result$checks)),
       div(id = "result-panel-data", class = "result-panel", role = "tabpanel", `aria-labelledby` = "result-tab-data", `aria-hidden` = "true", uiOutput("data_used_panel")),
       div(id = "result-panel-code", class = "result-panel", role = "tabpanel", `aria-labelledby` = "result-tab-code", `aria-hidden` = "true", code_panel_ui(result)),
-      div(id = "result-panel-export", class = "result-panel", role = "tabpanel", `aria-labelledby` = "result-tab-export", `aria-hidden` = "true", export_panel_ui())
+      div(id = "result-panel-export", class = "result-panel", role = "tabpanel", `aria-labelledby` = "result-tab-export", `aria-hidden` = "true", export_panel_ui(manuscript))
   )
 }
 
@@ -1448,13 +1521,13 @@ tour_slides <- function() {
          text = sprintf("Open a spreadsheet, a CSV, or a file from SPSS, Stata, SAS, or R. If you would like to look around first, %d built-in examples each open with a method already chosen and the columns filled in.", length(SAMPLES)),
          art = "missingness"),
     list(title = "Choose by situation, not by name",
-         text = sprintf("You do not need to know what a test is called. Open Methods, pick Help me choose, and find the line that sounds like your situation. All %d methods are also there to browse or search.", length(ANALYSES)),
+         text = sprintf("You do not need to know what a test is called. Open Methods, pick Help me choose, and find the line that sounds like your situation. All %d methods are also there to browse or search. No data yet? Plan a study works out how many people you would need.", length(ANALYSES)),
          art = "classification_tree"),
     list(title = "Read the answer two ways",
-         text = "A short verdict and the key numbers come first. Under them, the everyday explanation says what the data shows and how sure it is, and the statistical description gives the estimate, the interval, and a second evidence check.",
+         text = "The answer comes first in one sentence, with the key numbers and the figure right under it. Below that, the everyday explanation says what the data shows and how sure it is, and the statistical description gives the estimate, the interval, and a second evidence check.",
          art = "equivalence"),
     list(title = "Check it, then take it with you",
-         text = "Every result lists the checks it passed and the ones it did not. The R code tab shows the exact calls, and Download gives you the figure, a report, the tables, and a script that reproduces the numbers without Daybreak.",
+         text = "Every result lists the checks it passed and the ones it did not. The R code tab shows the exact calls, and Export for a paper lays the result out in APA, MLA, or another style. Save to collection gathers several results into one document.",
          art = "linear_regression"),
     list(title = "Your data stays on this computer",
          text = "Nothing is uploaded and there is no account. A small language model can reword a finished explanation if you set one up, and it also runs here. It never sees your rows, and a rewrite that changes any number is thrown away.",
@@ -1496,6 +1569,10 @@ GLOSSARY <- list(
   c("Bayes factor", "How much better one account predicts the data than another, as a ratio. A value of 10 for a difference means the rows are ten times more expected if there is a difference than if there is none. Unlike a p-value, it can also favor there being no effect."),
   c("Standard error", "How much an estimate would bounce around from one sample to the next. Smaller is steadier."),
   c("Residual", "What is left of an outcome after a model has made its prediction: the actual value minus the predicted one."),
+  c("Power", "How often a study of a given size would detect an effect of a given size, if that effect is real. Eighty percent is a common target."),
+  c("Standardized difference", "The gap between two groups in units of spread. Table 1 uses it because it does not depend on how many people were studied."),
+  c("Survey weight", "How many people in the population one respondent stands for. Ignoring weights can tilt an average toward the groups that were sampled most heavily."),
+  c("Pooled estimate", "One answer combined from several filled-in copies of the data. Its interval counts both ordinary sampling error and the uncertainty about the blanks."),
   c("Holdout rows", "Rows set aside before a prediction model is built and used only to test it afterward, so the score reflects cases the model has not seen."),
   c("Heterogeneity", "In a meta-analysis, the extent to which studies disagree by more than chance alone would produce.")
 )
@@ -1519,7 +1596,7 @@ help_ui <- function() {
           div(class = "help-step", span("1"), h4("Choose data"), p("Open a built-in example or upload your own file.")),
           div(class = "help-step", span("2"), h4("Choose a method"), p("Use the sidebar list, or open Methods and describe your situation.")),
           div(class = "help-step", span("3"), h4("Assign columns"), p("Use the short descriptions under each field to place columns in the correct roles.")),
-          div(class = "help-step", span("4"), h4("Run and read"), p("Read the verdict, the everyday answer, the statistical description, and the figure in that order. Open more detail only when you need it.")))
+          div(class = "help-step", span("4"), h4("Run and read"), p("Read the verdict, the figure, the everyday answer, and the statistical description in that order. Open more detail only when you need it.")))
     ),
     div(
       class = "help-two-column",
@@ -1535,14 +1612,31 @@ help_ui <- function() {
       tags$section(class = "help-section", h3("Reading a result"),
                    p("Daybreak presents each result in one reading order, so that once you have read one you know where to look in the next."),
                    tags$ul(
-                     tags$li(strong("Verdict and key numbers"), ": a short reading of the evidence and the few figures you would quote."),
-                     tags$li(strong("Everyday explanation"), ": what the data says, how to read the figure, whether random variation could explain the pattern, and what the result cannot answer."),
+                     tags$li(strong("Verdict and key numbers"), ": the answer in one sentence and the few figures you would quote."),
+                     tags$li(strong("Pattern in the data"), ": the figure, with a note on how to read it. For most regressions it shows how well the model fits."),
+                     tags$li(strong("Everyday explanation"), ": what the data says, whether random variation could explain the pattern, and what the result cannot answer."),
                      tags$li(strong("Statistical description"), ": the formal account with estimates, intervals, the second evidence check, and limits."),
-                     tags$li(strong("Pattern in the data"), ": the figure that shows the result described above it."),
                      tags$li(strong("Exact values"), ": estimates, intervals, tests, model fit, and the optional local rewrite."),
                      tags$li(strong("Checks"), ": conditions the app can examine from the selected columns."),
                      tags$li(strong("Data used"), ": column profile and the first rows included in the analysis."),
                      tags$li(strong("R code"), ": the calls behind the result, to read, copy, or download.")))
+    ),
+    div(
+      class = "help-two-column",
+      tags$section(class = "help-section", h3("Before you run anything"),
+                   tags$ul(
+                     tags$li(strong("Plan a study"), ": how many people a study needs, what power it has, or the smallest effect it could find. No data needed."),
+                     tags$li(strong("Filter or recode"), ": keep some rows, combine categories, cut a number into bands, or treat codes as categories. Each step is written into the R script and the methods paragraph, and your file is never changed."),
+                     tags$li(strong("Label columns"), ": give a column the name you want in print. Tables, figures, and sentences all use it."),
+                     tags$li(strong("Survey weights"), ": when a file carries weights, strata, or clusters, use the methods under Use survey weights."),
+                     tags$li(strong("Blank cells"), ": the methods under Model data with gaps fill the blanks several times and widen the interval to match. A single filled-in copy cannot do that."))),
+      tags$section(class = "help-section", h3("Putting results in a paper"),
+                   tags$ul(
+                     tags$li(strong("Export for a paper"), ": one result, in the style you choose."),
+                     tags$li(strong("Save to collection"), ": keep a result, then open Collection to put several in order and export them as one document with tables and figures numbered straight through."),
+                     tags$li(strong("Models side by side"), ": save two to five regressions made with the same method, then add a table with one column for each."),
+                     tags$li(strong("Table 1"), ": choose Characteristics by group to describe the people in a study.")),
+                   p("Saving a session keeps the labels, the steps, and the collection."))
     ),
     tags$section(
       class = "help-section", h3("What the verdict means"),
@@ -1580,6 +1674,10 @@ help_ui <- function() {
       tags$section(class = "help-section", h3("Local language models"),
                    p("The everyday explanation works without a language model. If you want a second wording, open Local models in the header and follow the three steps: choose how to run Ollama, get it running, and pick a model."),
                    p("Daybreak can use an Ollama you installed or keep its own copy in a folder it can remove again. Each model is listed with what it is good at and what the catch is. Raw rows are never sent to a model, and a rewrite that changes any number is rejected.")),
+      tags$section(class = "help-section", h3("Put a result in a paper"),
+                   p("Open the Download tab under any result, or press Export for a paper at the top of it. Choose APA, MLA, Chicago, AMA, or IEEE, choose what to include, and check the preview."),
+                   p("Word, PDF, HTML, and LaTeX hold the whole section. PNG, TIFF, JPEG, SVG, and EPS give each table and figure as its own picture. Copy text and tables puts everything but the figure on the clipboard, ready to paste into Word or Google Docs."),
+                   p("MLA and Chicago set no detailed rules for statistics, so numbers in those two follow the APA pattern.")),
       tags$section(class = "help-section", h3("If an analysis stops"),
                    p("Read the message at the top of the result area. It usually names a missing column choice, an unsuitable variable type, too few complete rows, or an R package that must be installed."),
                    p("Changing a method clears the prior result so an old table is never presented as the result of a new analysis."))
@@ -1626,13 +1724,129 @@ help_ui <- function() {
 # and a session file always describe the same numbers. The script is the one
 # that matters most: it is the claim that the result can be reproduced without
 # this app, and it has to run as written.
-export_panel_ui <- function() {
+# Panels for preparing data, planning, and collecting --------------------------
+
+preparation_ui <- function() {
+  div(class = "tool-panel",
+    p(class = "tool-lead", "Each step changes a working copy. Your file stays as it is, and every step is written into the R script and the methods paragraph."),
+    uiOutput("prep_status"),
+    uiOutput("prep_steps"),
+    tags$section(class = "tool-card", `aria-labelledby` = "prep-add-title", h3(id = "prep-add-title", "Add a step"),
+      div(class = "tool-grid",
+        selectInput("prep_kind", "What to do", STEP_KINDS, selectize = FALSE),
+        uiOutput("prep_column_control")),
+      uiOutput("prep_controls"),
+      uiOutput("prep_message"),
+      actionButton("prep_add", "Add this step", class = "model-primary-button")))
+}
+
+labels_ui <- function() {
+  div(class = "tool-panel",
+    p(class = "tool-lead", "Give a column the name you want in print, such as \"Sepal length (cm)\". Every table, figure, and sentence will use it. Leave a box empty to keep the column name."),
+    uiOutput("label_fields"))
+}
+
+plan_ui <- function() {
+  designs <- stats::setNames(names(PLAN_DESIGNS), vapply(PLAN_DESIGNS, `[[`, character(1), "label"))
+  div(class = "tool-panel",
+    p(class = "tool-lead", "No data needed. Say what the study will compare and how small an effect would still matter, and Daybreak works out the size."),
+    div(class = "plan-layout",
+      tags$section(class = "tool-card", `aria-label` = "Study plan settings",
+        selectInput("plan_design", "What the study will compare", list("Test for an effect" = as.list(designs[vapply(PLAN_DESIGNS, `[[`, logical(1), "power")]),
+                                                                     "Measure something precisely" = as.list(designs[!vapply(PLAN_DESIGNS, `[[`, logical(1), "power")])), selectize = FALSE),
+        uiOutput("plan_controls"),
+        tags$details(class = "ms-more", tags$summary("Clusters, dropout, and error rates"),
+          div(class = "ms-pair", numericInput("plan_cluster", "People per cluster", 1, min = 1, step = 1), numericInput("plan_icc", "Similarity within clusters (ICC)", 0, min = 0, max = 1, step = 0.01)),
+          div(class = "ms-pair", numericInput("plan_dropout", "Share who drop out", 0, min = 0, max = 0.95, step = 0.05), numericInput("plan_alpha", "False alarm rate", 0.05, min = 0.001, max = 0.5, step = 0.01)),
+          numericInput("plan_level", "Confidence level, for precision plans", 0.95, min = 0.5, max = 0.999, step = 0.01))),
+      tags$section(class = "tool-card", `aria-label` = "Study plan result", `aria-live` = "polite", uiOutput("plan_result"))))
+}
+
+plan_controls_ui <- function(design) {
+  spec <- PLAN_DESIGNS[[design]]
+  arms <- if (is.na(spec$groups) || spec$groups > 1L) "People in each group" else "People"
+  tagList(
+    if (spec$power) selectInput("plan_solve", "Work out", c("How many people are needed" = "size", "The power of a fixed number of people" = "power", "The smallest effect a fixed number could detect" = "effect"), selectize = FALSE),
+    switch(design, two_proportions = numericInput("plan_base", "Share in the first group", 0.30, min = 0, max = 1, step = 0.05),
+           anova = numericInput("plan_groups", "Number of groups", 3, min = 3, max = 50, step = 1),
+           regression = div(class = "ms-pair", numericInput("plan_tested", "Predictors being tested", 1, min = 1, step = 1), numericInput("plan_others", "Other predictors", 0, min = 0, step = 1)),
+           mean_precision = numericInput("plan_spread", "Expected standard deviation", 10, min = 0, step = 1),
+           share_precision = numericInput("plan_share", "Expected share", 0.5, min = 0, max = 1, step = 0.05),
+           correlation_precision = numericInput("plan_r", "Expected correlation", 0.3, min = -1, max = 1, step = 0.05)),
+    conditionalPanel(if (spec$power) "input.plan_solve != 'effect'" else "true", numericInput("plan_effect", spec$effect, spec$default, step = if (design == "mean_precision") 0.5 else 0.05)),
+    if (spec$power) conditionalPanel("input.plan_solve != 'power'", numericInput("plan_power", "Power", 0.80, min = 0.05, max = 0.999, step = 0.05)),
+    if (spec$power) conditionalPanel("input.plan_solve != 'size'", numericInput("plan_n", arms, 50, min = 2, step = 5)),
+    if (spec$power) p(class = "micro-note", "Choose the smallest effect that would change what someone does. An effect copied from a small earlier study is usually too large, and a study planned around it comes out too small."))
+}
+
+collection_ui <- function() {
+  div(class = "tool-panel",
+    p(class = "tool-lead", "Save results as you go, put them in order, and export them as one document with tables and figures numbered straight through. The collection is kept when you save a session."),
+    uiOutput("collection_body"))
+}
+
+collection_list_ui <- function(items) {
+  tags$ol(class = "collection-list", lapply(seq_along(items), function(n) {
+    item <- items[[n]]
+    press <- function(action, label, icon, off = FALSE) tags$button(type = "button", class = "btn collection-button", `data-collection` = paste(action, item$id, sep = ":"), `aria-label` = paste(label, item$title), disabled = if (off) "disabled", icon)
+    tags$li(class = "collection-item",
+      div(class = "collection-item-text", strong(item$title), span(if (item$kind == "comparison") "Side-by-side table" else sprintf("%s rows", format(item$result$n_used, big.mark = ",")))),
+      div(class = "collection-item-actions", press("up", "Move up:", "\u2191", n == 1L), press("down", "Move down:", "\u2193", n == length(items)), press("remove", "Remove", "\u00d7")))
+  }))
+}
+
+manuscript_format_choices <- function(images = TRUE) {
+  c(list("Documents" = as.list(MANUSCRIPT_DOCUMENTS)), if (images) list("Pictures" = as.list(MANUSCRIPT_IMAGES)))
+}
+
+# The preview and the file come from the same document, so what is on the
+# sheet is what arrives in Word.
+#
+# One set of controls serves a single result and a collection. The prefix keeps
+# their inputs apart.
+manuscript_panel_ui <- function(picked = list(), prefix = "ms", title = "Export for a paper",
+                                lead = "Pick a style and Daybreak formats the tables, figure, and results sentences to match.") {
+  key <- function(name) paste(prefix, name, sep = "_")
+  asks <- function(name) paste0("input.", key(name))
+
+  styles <- stats::setNames(names(MANUSCRIPT_STYLES), vapply(MANUSCRIPT_STYLES, `[[`, character(1), "label"))
+  contents <- picked$contents %||% "all"
+  tags$section(class = "ms-panel", `aria-labelledby` = paste0(prefix, "-title"),
+    div(class = "ms-controls",
+      h3(id = paste0(prefix, "-title"), title),
+      p(lead),
+      selectInput(key("style"), "Style", styles, picked$style %||% "apa", selectize = FALSE),
+      lapply(names(MANUSCRIPT_STYLES), function(id) {
+        conditionalPanel(sprintf("%s == '%s'", asks("style"), id), p(class = "ms-about", MANUSCRIPT_STYLES[[id]]$about))
+      }),
+      selectInput(key("contents"), "What to include", if (prefix == "ms") MANUSCRIPT_CONTENTS else c("Whole results section" = "all", "Tables" = "tables", "Figures" = "figure", "Results text" = "text"), contents, selectize = FALSE),
+      selectInput(key("format"), "File type", manuscript_format_choices(contents != "text"), picked$format %||% "docx", selectize = FALSE),
+      conditionalPanel(sprintf("['png', 'tiff', 'jpg'].indexOf(%s) > -1", asks("format")),
+        selectInput(key("dpi"), "Picture quality", c("300 dpi, usual for print" = "300", "600 dpi, for line art" = "600"), picked$dpi %||% "300", selectize = FALSE)),
+      conditionalPanel(sprintf("%s == 'mla'", asks("style")),
+        textInput(key("author"), "Last name for the page header", picked$author %||% "")),
+      tags$details(class = "ms-more", tags$summary("Numbering and decimals"),
+        div(class = "ms-pair",
+          numericInput(key("first_table"), "First table number", picked$first_table %||% 1, min = 1, step = 1),
+          numericInput(key("first_figure"), "First figure number", picked$first_figure %||% 1, min = 1, step = 1)),
+        selectInput(key("digits"), "Decimal places", c("Two" = "2", "Three" = "3"), picked$digits %||% "2", selectize = FALSE),
+        checkboxInput(key("grayscale"), "Figure in shades of gray", isTRUE(picked$grayscale))),
+      downloadButton(if (prefix == "ms") "download_manuscript" else "download_collection", "Download", class = "download-btn"),
+      tags$button(type = "button", class = "btn text-download", `data-copy-rich` = paste0(prefix, "-paper"), icon_svg("copy"), span(class = "copy-rich-label", "Copy text and tables")),
+      p(class = "ms-hint", `aria-live` = "polite", textOutput(key("filetype_note"), inline = TRUE)),
+      p(class = "ms-hint", "Check the result against your journal's or instructor's own rules before you submit it.")),
+    div(class = "ms-preview", role = "region", tabindex = "0", `aria-label` = "Preview of the formatted export", uiOutput(key("preview"))))
+}
+
+export_panel_ui <- function(manuscript = list()) {
+  tagList(manuscript_panel_ui(manuscript),
+  div(class = "result-detail-heading", div(h2("Other downloads"), p("The figure as it looks on screen, the full reading, and the files behind the numbers."))),
   div(class = "export-layout",
       div(class = "export-card", div(class = "export-icon", icon_svg("chart")), h3("Figure"),
           p("Download the current figure with the selected theme and color-vision palette."),
           selectInput("plot_format", "File type", c("PNG" = "png", "JPEG" = "jpg", "TIFF" = "tiff", "SVG" = "svg", "PDF" = "pdf", "EPS" = "eps", "Photoshop, flattened" = "psd", "LaTeX TikZ" = "tex")),
-          selectInput("plot_quality", "Quality", stats::setNames(names(QUALITY_PRESETS), vapply(QUALITY_PRESETS, `[[`, character(1), "label"))),
-          selectInput("plot_size", "Canvas", stats::setNames(names(SIZE_PRESETS), vapply(SIZE_PRESETS, `[[`, character(1), "label"))),
+          selectInput("plot_quality", "Quality", stats::setNames(names(QUALITY_PRESETS), vapply(QUALITY_PRESETS, `[[`, character(1), "label")), "print"),
+          selectInput("plot_size", "Canvas", stats::setNames(names(SIZE_PRESETS), vapply(SIZE_PRESETS, `[[`, character(1), "label")), "standard"),
           downloadButton("download_plot", "Download figure", class = "download-btn"),
           p(class = "micro-note", "PSD files are flattened. TikZ needs tikzDevice and a working TeX installation.")),
       div(class = "export-card", div(class = "export-icon", icon_svg("data")), h3("Narrative report"),
@@ -1647,5 +1861,5 @@ export_panel_ui <- function() {
           p("One ZIP with the Markdown report, print PNG, CSV tables, and the R script that reproduces these numbers without Daybreak."),
           downloadButton("download_bundle", "Download bundle", class = "download-btn"),
           downloadButton("download_code", "R script only", class = "text-download"))
-  )
+  ))
 }

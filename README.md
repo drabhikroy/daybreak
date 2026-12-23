@@ -21,20 +21,22 @@ service, and there is no account.
 
 ![The Daybreak result page in dark mode after a one-way ANOVA on the
 iris data. A sidebar on the left shows the three workflow steps. The
-main panel shows a Clear signal verdict, three key numbers for omega
-squared, the Bayes factor, and rows used, and the start of the everyday
-explanation.](docs/screenshots/screenshot-operator-1.png)
+main panel shows a Clear signal verdict, a sentence saying that sepal
+length differs across kinds of iris, three key numbers, and the top of
+the figure behind the answer.](docs/screenshots/screenshot-operator-1.png)
 
 ## What it does
 
 Daybreak brings the parts of a statistical workflow into one place:
 
-- Explore and prepare a dataset before analysis
+- Work out how many people a study needs before there is any data
+- Explore, filter, recode, and label a dataset before analysis
 - Find a method by describing the situation, by browsing, or by search
 - Run the analysis through a guided form
-- Read the result as a verdict, key numbers, an everyday explanation, a
-  statistical description, and a figure
+- Read the result as a verdict, key numbers, a figure, an everyday
+  explanation, and a statistical description
 - Check which conditions held and which need a second look
+- Gather several results into one document in a journal style
 - Export figures, reports, tables, and the R code
 - Save the whole session and reopen it later
 
@@ -46,22 +48,32 @@ assumptions, and limits in view.
 
 - Import CSV, TSV, Excel, LibreOffice ODS, SPSS, Stata, SAS, R, JSON,
   Parquet, and Feather files
-- Load one of eleven built-in datasets with a visible selector, a
+- Load one of twelve built-in datasets with a visible selector, a
   direct Load button, an active-data status, and a raw-row preview.
   Three of them open from the first screen with one press
 - Prepare missing data in a workspace with median or category,
   nearest-neighbor, random-forest, and MICE choices, plus one-press
   restoration of the loaded file
-- Choose among 56 methods, separated into statistical and
+- Filter rows, combine categories, cut a number into bands, or treat
+  codes as categories. Each step is recorded in the R script and the
+  methods paragraph, and the loaded file is never changed
+- Label columns once, and every table, figure, and sentence uses the
+  label
+- Choose among 62 methods, separated into statistical and
   machine-learning groups, each with its own illustration
 - Use Help me choose, which lists situations in plain words and names
-  the methods that fit each one, or search all 56 by name or purpose
+  the methods that fit each one, or search all 62 by name or purpose
 - See advisory data-fit cues that dim methods whose column needs are
   not apparent while leaving every method selectable
 - Run descriptions, group comparisons, equivalence tests, correlation
   and regression, models for binary, ordered, multi-category, and count
   outcomes, multivariate methods, measurement models, rater agreement,
   hierarchical models, survival models, time series, and meta-analysis
+- Build Table 1, with a standardized difference for each characteristic
+- Use survey weights, strata, and clusters in averages, percentages, and
+  linear or logistic regression
+- Fit a linear or logistic regression to data with blanks, pooled over
+  several filled-in copies
 - Use trees, random forests, nearest neighbors, elastic net, and naive
   Bayes with held-out checks, alongside PCA and four clustering choices
 - Set an explicit low-to-high category order for ordinal regression.
@@ -77,17 +89,16 @@ release calculation checklist is in
 
 Daybreak presents every result in one full-width reading order:
 
-1. A verdict and the few numbers you would quote
-2. The everyday explanation
-3. The statistical description
-4. The figure
+1. The answer in one sentence, and the few numbers you would quote
+2. The figure, with a note on how to read it
+3. The everyday explanation
+4. The statistical description
 5. Optional tables, checks, data rows, R code, and files
 
-The everyday explanation gives a short answer, a way to read the
-figure, a statement of uncertainty, values and names specific to the
-method, and a clear boundary. The statistical description gives
-confidence intervals, effect sizes, calibrated wording, and exact
-terms.
+The everyday explanation gives a short answer, a statement of
+uncertainty, values and names specific to the method, and a clear
+boundary. The statistical description gives confidence intervals, effect
+sizes, calibrated wording, and exact terms.
 
 Seven methods report a Bayes factor beside the classical result, and
 the verdict weighs the two. That lets a result say that the data point
@@ -100,9 +111,48 @@ whether they match the settings beside them.
 When an analysis fails, a neutral card explains the failure in everyday
 words and keeps the exact R message in a folded section.
 
+### Put a result in a paper
+
+Export for a paper formats any result in APA 7th edition, MLA 9th edition,
+Chicago author-date, AMA 11th edition, or IEEE style. Pick a style, choose the
+whole results section or only the tables, the figure, or the text, and check
+the preview before you download it.
+
+- Word, PDF, HTML, and LaTeX files hold the whole section
+- PNG, TIFF, JPEG, SVG, and EPS give each table and figure as its own picture
+- Copy text and tables puts them on the clipboard with their formatting
+- Numbering, decimal places, and a grayscale figure can be set
+
+To export several results at once, press Save to collection on each one. The
+Collection puts them in the order you want and numbers the tables and figures
+straight through. Two to five regressions made with the same method can also be
+placed side by side in one table.
+
+![The Collection panel with two saved regressions and a third entry that puts
+them side by side. Each entry has buttons to move it up, move it down, or remove
+it. Below the list are the export choices and a preview of the finished
+document.](docs/screenshots/collection.png)
+
+MLA and Chicago set no detailed rules for statistics, so numbers in those two
+follow the APA pattern. Journals and instructors often add rules of their own,
+so check the result against theirs.
+
+### Plan a study
+
+Plan a study works before there is any data. It gives the number of people
+needed, the power of a study of a set size, or the smallest effect that study
+could find, for t tests, two shares, ANOVA, correlation, and regression. It also
+gives the size needed to estimate an average, a share, or a correlation to a
+chosen precision. Clusters and expected dropout can be included. Each answer
+comes as a sentence for the methods section, a figure, and R code.
+
+![The Plan a study panel for two separate groups and a medium difference. The
+answer reads 128 people in all, 64 in each of 2 groups, with a sentence ready
+for a methods section and a curve of power against sample size.](docs/screenshots/plan-a-study.png)
+
 ### Create reports and figures
 
-Daybreak can export:
+Daybreak can also export:
 
 - Figures as PNG, JPEG, TIFF, SVG, PDF, EPS, flattened PSD, and LaTeX
   TikZ files
@@ -132,8 +182,9 @@ menu can represent every statistical model.
 
 This release does not include:
 
-- Complex survey weights
-- Pooled inference across multiple imputed datasets
+- Survey weights or pooling over imputed copies for methods other than
+  the five that name them
+- Replicate weights, or finite population corrections
 - Bayesian models. The Bayes factors reported beside seven tests are a
   second reading of the evidence, not fitted Bayesian models
 - Causal estimators
@@ -182,18 +233,19 @@ Help.
 
 1. Upload your own file or load a built-in example. Both choices are
    always visible.
-2. Open the missing-data workspace when blank cells need a documented
-   working copy.
+2. Filter, recode, or label columns when the file needs it. Open the
+   missing-data workspace when blank cells need a documented working copy.
 3. Choose a method from the sidebar, or open Methods and use Help me
    choose, the full list, or the search box.
 4. Assign columns to the labeled roles.
 5. Open analysis settings only when the defaults need to change.
 6. Run the analysis. Command and Return, or Control and Return, runs it
    from anywhere on the page.
-7. Read the verdict, the everyday answer, the statistical description,
-   and the figure from top to bottom. Open Exact values, Checks, or R
+7. Read the verdict, the figure, the everyday answer, and the
+   statistical description from top to bottom. Open Exact values, Checks, or R
    code when you need supporting detail.
-8. Download the figure, the report, the code, the complete bundle, or a
+8. Export the result for a paper, or save it to the collection and
+   carry on. You can also download the figure, the report, the code, the complete bundle, or a
    `.daybreak.rds` session file for later work.
 
 The interface shows the expected data structure beside each control.
@@ -355,6 +407,10 @@ R/engines_core.R              descriptive tests and familiar models
 R/engines_advanced.R          latent, clustered, survival, and time models
 R/engines_ml.R                predictive models and held-out checks
 R/engines_extra.R             equivalence, agreement, and meta-analysis
+R/engines_design.R            Table 1, survey weights, and pooled models
+R/preparation.R               column labels, filters, and recoding steps
+R/planning.R                  sample size, power, and smallest effect
+R/collection.R                saved results and side-by-side models
 R/reporting.R                 deterministic statistical description
 R/explanations.R              deterministic everyday explanation
 R/session_state.R             portable session file schema and validation
@@ -362,6 +418,8 @@ R/local_models.R              optional local rewrite and numeric check
 R/runtime.R                   finding, installing, and removing Ollama
 R/plots.R                     chart system and color settings
 R/exports.R                   reports, figures, code, and ZIP bundles
+R/manuscript.R                style rules, tables, and results sentences
+R/manuscript_writers.R        Word, PDF, HTML, LaTeX, and picture files
 R/ui_helpers.R                reusable interface pieces
 www/app.css                   visual tokens and responsive layout
 www/app.js                    display controls, tabs, and keyboard behavior

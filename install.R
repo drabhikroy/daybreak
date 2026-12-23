@@ -25,7 +25,7 @@ core_minimum <- c(
   readr = "2.0.0",
   scales = "1.2.0"
 )
-advanced <- c("lavaan", "lme4", "lmerTest", "nnet", "MASS", "psych", "survival", "nlme", "metafor")
+advanced <- c("lavaan", "lme4", "lmerTest", "nnet", "MASS", "psych", "survival", "nlme", "metafor", "survey")
 evidence <- c("BayesFactor")
 machine_learning <- c("rpart", "ranger", "class", "glmnet", "e1071", "dbscan")
 missing_data <- c("mice", "missForest", "VIM")

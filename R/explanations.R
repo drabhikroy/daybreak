@@ -76,7 +76,7 @@ selected_context <- function(result) {
   id <- result$method
 
   if (id %in% c("descriptives", "frequencies", "missingness", "correlation", "pca", "kmeans_clustering",
-                "hierarchical_clustering", "dbscan_clustering", "hdbscan_clustering", "factor_analysis", "reliability")) {
+                "hierarchical_clustering", "dbscan_clustering", "hdbscan_clustering", "factor_analysis", "reliability", "table_one", "survey_means")) {
     variables <- e$variables %||% character(0)
     return(sprintf("This answer uses these columns: %s.", plain_list(variables)))
   }
@@ -186,11 +186,29 @@ anova_followup_sentence <- function(result) {
 # Turns the evidence into one of four plain readings: clear, leaning, unclear,
 # or no evidence. Four levels instead of a threshold, because a reader handed
 # a single yes or no will treat it as a verdict.
+#
+# A coefficient table starts with its intercept, which says where the line
+# begins and nothing about any predictor. Reading the first row would call
+# almost every model clear, so models are judged by the row their own prose
+# describes.
+signal_row <- function(result) {
+  estimates <- result$estimates
+  if (is.null(estimates) || !nrow(estimates)) return(estimates)
+  if (identical(result$method, "moderation") && !is.null(result$extras$interaction) && nrow(result$extras$interaction)) return(result$extras$interaction[1, , drop = FALSE])
+  if (identical(result$method, "mediation")) {
+    indirect <- estimates[estimates$Left == "indirect", , drop = FALSE]
+    if (nrow(indirect)) return(indirect[1, , drop = FALSE])
+  }
+  if (all(c("Term", "Estimate") %in% names(estimates)) && nrow(estimates) > 1L) return(primary_model_row(result) %||% estimates[1, , drop = FALSE])
+  estimates[1, , drop = FALSE]
+}
+
 plain_signal <- function(result, null = 0) {
-  estimate <- first_finite(first_value(result$estimates, "Estimate"))
-  lower <- first_finite(first_value(result$estimates, "Lower"))
-  upper <- first_finite(first_value(result$estimates, "Upper"))
-  p <- first_finite(first_value(result$tests, "p"), first_value(result$estimates, "p"))
+  row <- signal_row(result)
+  estimate <- first_finite(first_value(row, "Estimate"))
+  lower <- first_finite(first_value(row, "Lower"))
+  upper <- first_finite(first_value(row, "Upper"))
+  p <- first_finite(first_value(result$tests, "p"), first_value(row, "p"))
   p_state(p, estimate, lower, upper, null)
 }
 
@@ -345,6 +363,39 @@ accessible_core <- function(result) {
                         plain_number(row$Minimum), plain_number(row$Maximum), plain_number(row$IQR)),
       certainty = plain_certainty(result, descriptive = TRUE),
       boundary = "This summary describes the supplied rows. It does not compare a population with a reference or explain why the values differ."
+    ))
+  }
+
+  if (id == "table_one") {
+    long <- result$extras$table_one
+    gaps <- unlist(result$extras$gaps); gaps <- gaps[is.finite(gaps)]
+    first <- long[long$Set == "Total", ][1, ]
+    opening <- if (first$Kind == "numeric") sprintf("The average of %s is %s.", quoted_name(first$Variable), plain_number(first$Mean))
+      else sprintf("For %s, %s appears in about %s of the rows.", quoted_name(first$Variable), quoted_name(first$Level), plain_percent(first$Percent))
+    compared <- if (length(gaps)) {
+      worst <- names(gaps)[which.max(gaps)]
+      if (max(gaps) < 0.1) "The two groups look alike on everything listed."
+      else sprintf("The two groups differ most on %s, by about %s standard deviations.", quoted_name(worst), plain_number(max(gaps), 2))
+    } else ""
+    return(list(
+      bottom_line = trimws(paste(sprintf("This table describes %s rows using %d columns.", format(result$n_used, big.mark = ","), length(result$extras$variables)), opening, compared)),
+      picture = if (length(gaps)) "Each dot is one column. A dot near zero means the two groups are alike on that column, and a dot past the dashed line marks a gap worth noticing." else "Each panel shows one column. Compare the marks from group to group, and use the table for the exact values.",
+      certainty = plain_certainty(result, descriptive = TRUE),
+      boundary = "Groups that look alike here can still differ on something that was never recorded. The table only covers the columns that were chosen."
+    ))
+  }
+
+  if (id == "survey_means") {
+    e <- estimates[1, ]
+    share <- identical(e$Measure, "Share")
+    say <- function(x) if (share) plain_percent(x) else plain_number(x)
+    what <- if (share) sprintf("the share with %s in %s", quoted_name(e$Category), quoted_name(e$Variable)) else sprintf("the average of %s", quoted_name(e$Variable))
+    return(list(
+      bottom_line = sprintf("In the whole population, %s%s is estimated at %s. Counting every row equally would have given %s.", what,
+                            if (e$Group != "All rows") paste(" for", quoted_name(e$Group)) else "", say(e$Estimate), say(e$Unweighted)),
+      picture = "Each dot is an estimate for the population, and the line through it shows the range that fits this sample. The hollow mark is the same figure with every row counted equally, so the gap between the two is what the weights changed.",
+      certainty = "A different sample drawn the same way would give a somewhat different answer. The line through each dot shows how different it could reasonably be.",
+      boundary = "Weights can only correct for differences the survey's designers measured. If people stayed away for a reason nobody recorded, the estimate still carries that gap."
     ))
   }
 
@@ -572,7 +623,7 @@ accessible_core <- function(result) {
     ))
   }
 
-  if (id %in% c("linear_regression", RATIO_METHODS, "hlm_linear", "growth_model")) {
+  if (id %in% c("linear_regression", RATIO_METHODS, "hlm_linear", "growth_model", "survey_linear", "pooled_linear")) {
     # primary_model_row lives in reporting.R and is shared with the statistical
     # description so that both paragraphs headline the same coefficient.
     row <- primary_model_row(result) %||% estimates[1, , drop = FALSE]
@@ -594,7 +645,7 @@ accessible_core <- function(result) {
       bottom_line = bottom,
       picture = sprintf("Picture keeping the other listed columns at the same values, then %s. The model shows how much the outcome would be expected to move with it.", shift$picture),
       certainty = plain_certainty_row(row, null),
-      boundary = if (id %in% c("hlm_linear", "hlm_logistic", "growth_model")) "The model accounts for rows nested within people or groups, but it still depends on the selected model form and the supplied columns." else boundary
+      boundary = if (id %in% c("hlm_linear", "hlm_logistic", "growth_model")) "The model accounts for rows nested within people or groups, but it still depends on the selected model form and the supplied columns." else if (id %in% c("pooled_linear", "pooled_logistic")) paste("The blanks were filled by looking for patterns in the other columns. If a value is missing because of what it would have been, no method can recover it.", boundary) else if (id %in% c("survey_linear", "survey_logistic")) paste("The weights make the answer about the population the survey was designed for, and not about anyone outside it.", boundary) else boundary
     ))
   }
 
@@ -745,4 +796,137 @@ accessible_explanation_text <- function(explanation) {
     explanation$data_note,
     sep = "\n\n"
   )
+}
+
+# The verdict in one sentence ------------------------------------------------
+#
+# The chip says how strong the evidence is. This sentence says about what, by
+# name, so the top of the page answers the question that was asked. It repeats
+# the judgment made elsewhere and never makes one of its own.
+verdict_words <- function(state, clear, tentative, null, uncertain) {
+  switch(state, clear = clear, tentative = tentative, null_favored = null, uncertain = uncertain, NULL)
+}
+
+verdict_sentence <- function(result) {
+  id <- result$method; e <- result$extras; estimates <- result$estimates
+  outcome <- e$outcome
+  if (id %in% DESCRIPTIVE_METHODS) {
+    rows <- format(result$n_used, big.mark = ",")
+    return(switch(id,
+      missingness = { worst <- estimates[which.max(estimates$Percent), ]; if (worst$Missing == 0) "None of these columns has a blank entry." else sprintf("%s has the most blank entries, at %s of its rows.", worst$Variable, plain_percent(worst$Percent)) },
+      table_one = if (nzchar(e$group)) sprintf("%s rows described overall and by %s.", rows, e$group) else sprintf("%s rows described on %d characteristics.", rows, length(e$variables)),
+      survey_means = { r <- estimates[1, ]; sprintf("Across the population, %s is estimated at %s.", if (r$Measure == "Share") sprintf("the share of %s in %s", r$Category, r$Variable) else sprintf("average %s", r$Variable), if (r$Measure == "Share") plain_percent(r$Estimate) else plain_number(r$Estimate)) },
+      reliability = sprintf("The %d items have a consistency score of %s.", length(e$variables), plain_number(e$alpha, 2)),
+      pca = sprintf("The first component carries %s of the variation in these %d columns.", plain_percent(estimates$Explained[1]), length(e$variables)),
+      factor_analysis = sprintf("%d items summarized by %d shared pattern%s.", length(e$variables), e$factors, if (e$factors == 1L) "" else "s"),
+      kmeans_clustering = , hierarchical_clustering = , dbscan_clustering = , hdbscan_clustering = sprintf("%s rows sorted into %d groups.", rows, sum(as.character(estimates[[1]]) != "Noise")),
+      sprintf("%s summarized across %s rows.", sentence_case(join_words(e$variables)), rows)))
+  }
+  if (identical(ANALYSES[[id]]$kind, "machine_learning")) {
+    score <- function(name) first_finite(result$fit$Value[result$fit$Metric == name])
+    if (is.finite(score("Accuracy"))) return(sprintf("It placed %s of unseen rows in the right %s category.", plain_percent(score("Accuracy")), outcome))
+    return(sprintf("Its guesses for %s were off by %s on average, on rows it had not seen.", outcome, plain_number(score("MAE"))))
+  }
+  if (id %in% c("cfa", "sem")) return("Judge the proposed model by its fit scores and its paths together.")
+  if (id == "time_series") return(sprintf("A fitted pattern for %s over time.", outcome))
+  if (id == "equivalence") {
+    a <- e$levels[1]; b <- e$levels[2]; margin <- plain_number(estimates$Margin_high[1])
+    return(switch(equivalence_state(result),
+      equivalent = sprintf("%s for %s and %s differs by less than the margin of %s.", outcome, a, b, margin),
+      apart = sprintf("%s for %s and %s differs by more than the margin of %s.", outcome, a, b, margin),
+      sprintf("These rows do not settle whether %s for %s and %s is within %s of each other.", outcome, a, b, margin)))
+  }
+  state <- weighed_signal(result, result_null(result))$state
+  if (id == "agreement") {
+    return(if (state == "clear") sprintf("%s and %s show %s agreement beyond chance.", e$rater_1, e$rater_2, estimates$Reading[1])
+           else sprintf("%s and %s do not clearly agree more than chance would.", e$rater_1, e$rater_2))
+  }
+  if (id == "kaplan_meier" && !nzchar(one_column(e$group %||% ""))) {
+    middle <- first_finite(first_value(estimates, "Median survival time"))
+    return(if (is.finite(middle)) sprintf("Half of the cases had %s by %s on the %s scale.", e$event, plain_number(middle), e$time) else sprintf("Fewer than half of the cases had %s while they were followed.", e$event))
+  }
+  if (!state %in% c("clear", "tentative", "null_favored", "uncertain")) return(NULL)
+  value <- first_finite(first_value(signal_row(result), "Estimate"))
+  up <- is.finite(value) && value >= 0
+  if (id %in% c("independent_t", "mann_whitney")) {
+    a <- e$levels[1]; b <- e$levels[2]; more <- if (up) "higher" else "lower"
+    tends <- if (id == "mann_whitney") "tends to be" else "is"
+    by <- if (id == "independent_t") sprintf(", by %s on average", plain_number(abs(value))) else ""
+    return(verdict_words(state, sprintf("%s %s %s for %s than for %s%s.", outcome, tends, more, a, b, by),
+      sprintf("%s looks %s for %s than for %s, but the support is thin.", outcome, more, a, b), sprintf("These rows favor no difference in %s between %s and %s.", outcome, a, b),
+      sprintf("These rows do not settle whether %s differs between %s and %s.", outcome, a, b)))
+  }
+  if (id == "one_sample_t") {
+    ref <- plain_number(e$reference); side <- if (up) "above" else "below"
+    return(verdict_words(state, sprintf("Average %s is %s %s.", outcome, side, ref), sprintf("Average %s looks %s %s, but the support is thin.", outcome, side, ref),
+      sprintf("These rows favor an average %s of %s.", outcome, ref), sprintf("These rows do not settle whether average %s differs from %s.", outcome, ref)))
+  }
+  if (id %in% c("paired_t", "paired_wilcoxon")) {
+    more <- if (up) "higher" else "lower"
+    return(verdict_words(state, sprintf("%s is %s than %s for the same rows.", e$after, more, e$before), sprintf("%s looks %s than %s, but the support is thin.", e$after, more, e$before),
+      sprintf("These rows favor no change between %s and %s.", e$before, e$after), sprintf("These rows do not settle whether %s and %s differ.", e$before, e$after)))
+  }
+  if (id %in% c("one_way_anova", "welch_anova", "kruskal_wallis", "repeated_anova", "friedman")) {
+    by <- e$group %||% e$within
+    return(verdict_words(state, sprintf("%s differs across %s.", outcome, by), sprintf("%s may differ across %s, but the support is thin.", outcome, by),
+      sprintf("These rows favor no difference in %s across %s.", outcome, by), sprintf("These rows do not settle whether %s differs across %s.", outcome, by)))
+  }
+  if (id == "factorial_anova") {
+    rows <- estimates[trimws(estimates$Term) != "Residuals" & is.finite(estimates$p), ]
+    passed <- trimws(rows$Term[rows$p < 0.05])
+    return(if (length(passed)) sprintf("%s differs by %s.", outcome, join_words(gsub(":", " with ", passed, fixed = TRUE))) else sprintf("These rows do not settle whether %s differs by any of these factors.", outcome))
+  }
+  if (id %in% c("chi_square", "fisher_exact")) {
+    return(verdict_words(state, sprintf("%s and %s are related.", e$row, e$column), sprintf("%s and %s may be related, but the support is thin.", e$row, e$column),
+      sprintf("These rows favor no link between %s and %s.", e$row, e$column), sprintf("These rows do not settle whether %s and %s are related.", e$row, e$column)))
+  }
+  if (id == "mcnemar") return(verdict_words(state, sprintf("The mix of answers changed between %s and %s.", e$before, e$after), NULL, NULL, sprintf("These rows do not settle whether answers changed between %s and %s.", e$before, e$after)))
+  if (id == "one_proportion") {
+    share <- plain_percent(estimates$Proportion[1]); ref <- plain_percent(e$reference)
+    # The interval on this record is around the share and not the gap, so the
+    # state above is judged against the reference already.
+    return(verdict_words(state, sprintf("%s appears in %s of rows, which is different from %s.", e$event, share, ref), sprintf("%s appears in %s of rows, with thin support for a real difference from %s.", e$event, share, ref),
+      sprintf("These rows favor a share of %s for %s.", ref, e$event), sprintf("These rows do not settle whether the share of %s differs from %s.", e$event, ref)))
+  }
+  if (id == "two_proportions") {
+    g <- as.character(result$plot_data$Group); more <- if (up) "more" else "less"
+    return(verdict_words(state, sprintf("%s is %s common for %s than for %s.", e$event, more, g[1], g[2]), sprintf("%s looks %s common for %s than for %s, but the support is thin.", e$event, more, g[1], g[2]),
+      sprintf("These rows favor no difference between %s and %s.", g[1], g[2]), sprintf("These rows do not settle whether %s is more common for %s or %s.", e$event, g[1], g[2])))
+  }
+  if (id %in% c("correlation", "partial_correlation")) {
+    r <- if (id == "correlation") estimates$Correlation[1] else value
+    pair <- if (id == "correlation") c(estimates$Variable_1[1], estimates$Variable_2[1]) else c(e$x, e$y)
+    others <- if (id == "correlation" && nrow(estimates) > 1L) sprintf(" %d other pair%s in the table.", nrow(estimates) - 1L, if (nrow(estimates) == 2L) " is" else "s are") else ""
+    way <- if (r >= 0) "rise together" else "move in opposite directions"
+    return(paste0(verdict_words(state, sprintf("%s and %s %s.", pair[1], pair[2], way), sprintf("%s and %s may %s, but the support is thin.", pair[1], pair[2], way),
+      sprintf("These rows favor no link between %s and %s.", pair[1], pair[2]), sprintf("These rows do not settle whether %s and %s move together.", pair[1], pair[2])), others))
+  }
+  if (id == "moderation") return(verdict_words(state, sprintf("The link between %s and %s changes with %s.", e$focal, outcome, e$moderator), NULL, NULL, sprintf("These rows do not settle whether the link between %s and %s changes with %s.", e$focal, outcome, e$moderator)))
+  if (id == "mediation") return(verdict_words(state, sprintf("Part of the link from %s to %s runs through %s.", e$exposure, outcome, e$mediator), NULL, NULL, sprintf("These rows do not settle whether the link from %s to %s runs through %s.", e$exposure, outcome, e$mediator)))
+  if (id == "manova") return(verdict_words(state, sprintf("%s differ together across %s.", sentence_case(join_words(e$outcomes)), join_words(e$predictors)), NULL, NULL, sprintf("These rows do not settle whether %s differ together across %s.", join_words(e$outcomes), join_words(e$predictors))))
+  if (id == "meta_analysis") return(verdict_words(state, sprintf("Taken together, the %d studies point %s zero.", e$k, if (up) "above" else "below"), NULL, NULL, sprintf("Taken together, the %d studies do not settle whether there is an effect.", e$k)))
+  if (id == "kaplan_meier") return(verdict_words(state, sprintf("Time to %s differs across %s.", e$event, e$group), NULL, NULL, sprintf("These rows do not settle whether time to %s differs across %s.", e$event, e$group)))
+  row <- primary_model_row(result)
+  if (is.null(row) || !"Term" %in% names(row)) return(NULL)
+  term <- as.character(row$Term[1]); predictors <- e$predictors %||% character(0)
+  ratio <- id %in% RATIO_METHODS
+  up <- if (ratio) row$Estimate[1] >= 1 else row$Estimate[1] >= 0
+  plural <- FALSE
+  what <- if (id == "cox_regression") sprintf("The chance of %s at any moment", e$event)
+    else if (id == "multinomial_regression") { plural <- TRUE; sprintf("The odds of %s over %s", row$Category[1], e$reference) }
+    else if (id == "ordinal_regression") { plural <- TRUE; sprintf("The odds of a higher %s", outcome) }
+    else if (id %in% c("poisson_regression", "negative_binomial")) paste("The expected", outcome)
+    else if (ratio && length(e$event)) { plural <- TRUE; sprintf("The odds of %s", e$event) } else outcome
+  direction <- if (up) "higher" else "lower"
+  shown <- ms_term(term, predictors)
+  numeric <- term %in% predictors
+  link <- if (numeric) sprintf("%s go%s %s as %s goes up", what, if (plural) "" else "es", if (up) "up" else "down", term)
+    else {
+      base <- predictors[startsWith(shown, paste0(predictors, ": "))]
+      place <- if (length(base)) sprintf("where %s is %s", base[1], substring(shown, nchar(base[1]) + 3L)) else sprintf("for %s", shown)
+      sprintf("%s %s %s %s than in the comparison group", what, if (plural) "are" else "is", direction, place)
+    }
+  more <- if (length(predictors) > 1L) ", with the other predictors held steady" else ""
+  verdict_words(state, paste0(link, more, "."), paste0(link, ", but the support is thin."), sprintf("These rows favor no link between %s and %s.", shown, outcome %||% what),
+                sprintf("These rows do not settle whether %s is linked to %s.", shown, outcome %||% what))
 }

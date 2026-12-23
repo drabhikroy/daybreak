@@ -39,6 +39,13 @@ r_cat_one <- function(id = "group", label = "Group")
   role(id, label, "categorical_one", "Choose a categorical column.")
 r_cat_optional <- function(id = "group", label = "Group")
   role(id, label, "categorical_optional", "Optional. Split the result by this column.", FALSE)
+# The three columns that describe how a survey was drawn. Only the weight is
+# required, because many public files publish nothing else.
+r_design <- function() list(
+  role("weights", "Survey weight", "numeric_one", "Choose the column that says how many people each row stands for."),
+  role("strata", "Stratum", "label_optional", "Optional. The column naming the group each unit was sampled within.", FALSE),
+  role("psu", "Sampling cluster", "label_optional", "Optional. The column naming the school, block, or other unit that was sampled first.", FALSE)
+)
 r_predictors <- function(id = "predictors", label = "Predictors")
   role(id, label, "predictors", "Choose one or more predictor columns.")
 
@@ -51,6 +58,8 @@ ANALYSIS_FAMILIES <- c(
   "Study scales and latent variables" = "Study scales and latent variables",
   "Study clustered or repeated data" = "Study clustered or repeated data",
   "Study events over time" = "Study events over time",
+  "Use survey weights" = "Use survey weights",
+  "Model data with gaps" = "Model data with gaps",
   "Combine studies" = "Combine studies"
 )
 
@@ -90,6 +99,12 @@ ANALYSES <- list(
     "Where is data missing?",
     "Shows missing counts, percentages, and the most common missing-data patterns.",
     list(role("variables", "Variables", "any_many", "Choose the columns to inspect."))
+  ),
+  table_one = method(
+    "table_one", "Characteristics by group (Table 1)", "Describe",
+    "Who is in the study, and were the groups alike?",
+    "Lists averages and counts for any mix of columns, overall and by group, with a standardized difference when there are two groups.",
+    list(role("variables", "Characteristics", "any_many", "Choose the columns to list, numeric or categorical."), r_cat_optional())
   ),
   # Comparing groups. The parametric and rank-based versions sit next to each
   # other on purpose, so a reader who has been told their data are skewed can
@@ -466,6 +481,44 @@ ANALYSES <- list(
          role("se", "Standard error", "numeric_one", "Choose the column holding each effect's standard error."),
          role("study", "Study label", "label_optional", "Optional. Choose the column that names each study.", FALSE)),
     requires = "metafor", level = "Advanced"
+  ),
+  # Weighted methods. They ask for the design first and the question second, in
+  # the same order the analysis needs them.
+  survey_means = method(
+    "survey_means", "Weighted averages and percentages", "Use survey weights",
+    "What does the population look like, and not only the sample?",
+    "Estimates population averages and shares from a weighted survey, overall or by group, with intervals that respect the sampling design.",
+    c(list(role("variables", "Columns to estimate", "any_many", "Choose numeric or categorical columns.")), list(r_cat_optional()), r_design()),
+    requires = "survey", level = "Advanced"
+  ),
+  survey_linear = method(
+    "survey_linear", "Weighted linear regression", "Use survey weights",
+    "How does a numeric outcome relate to several predictors in the population?",
+    "Fits a linear model to a weighted survey and sets the weighted and unweighted estimates side by side.",
+    c(list(r_num_one(), r_predictors()), r_design()), requires = "survey", level = "Advanced"
+  ),
+  survey_logistic = method(
+    "survey_logistic", "Weighted logistic regression", "Use survey weights",
+    "How do predictors relate to a yes or no outcome in the population?",
+    "Reports odds ratios from a weighted survey, with intervals that respect the sampling design.",
+    c(list(role("outcome", "Binary outcome", "binary_one", "Choose a column with exactly two observed values."), r_predictors()), r_design()),
+    requires = "survey", level = "Advanced"
+  ),
+  pooled_linear = method(
+    "pooled_linear", "Linear regression with gaps filled", "Model data with gaps",
+    "How is a numeric outcome related to predictors when some values are missing?",
+    "Fills the blanks many times, fits the model to each completed copy, and combines the fits so the intervals include the uncertainty of the filling.",
+    list(r_num_one(), r_predictors(),
+         role("auxiliary", "Helper columns", "predictors_optional", "Optional. Columns that help guess the blanks but stay out of the model.", FALSE)),
+    requires = "mice", level = "Advanced"
+  ),
+  pooled_logistic = method(
+    "pooled_logistic", "Logistic regression with gaps filled", "Model data with gaps",
+    "How do predictors relate to a yes or no outcome when some values are missing?",
+    "Reports odds ratios combined across many completed copies of the data.",
+    list(role("outcome", "Binary outcome", "binary_one", "Choose a column with exactly two observed values."), r_predictors(),
+         role("auxiliary", "Helper columns", "predictors_optional", "Optional. Columns that help guess the blanks but stay out of the model.", FALSE)),
+    requires = "mice", level = "Advanced"
   )
 )
 
@@ -482,6 +535,7 @@ METHOD_GUIDE <- list(
   list(id = "describe", goal = "Describe what is in the file", rows = list(
     guide_row("Summarize numeric columns: averages, spread, and range", "descriptives"),
     guide_row("Count how often each category appears", "frequencies"),
+    guide_row("Describe the people in a study, by group, as the first table of a paper", "table_one"),
     guide_row("See where values are missing and in what patterns", "missingness")
   )),
   list(id = "compare", goal = "Compare groups or conditions", rows = list(
@@ -528,6 +582,15 @@ METHOD_GUIDE <- list(
   list(id = "time", goal = "Study time", rows = list(
     guide_row("How long until an event happens", c("kaplan_meier", "cox_regression")),
     guide_row("A series measured at regular times, with or without a forecast", "time_series")
+  )),
+  list(id = "survey", goal = "Work with a weighted survey", rows = list(
+    guide_row("Averages or percentages for the population", "survey_means"),
+    guide_row("A numeric outcome explained by one or more predictors", "survey_linear"),
+    guide_row("A yes or no outcome explained by one or more predictors", "survey_logistic")
+  )),
+  list(id = "gaps", goal = "Keep rows that have missing values", rows = list(
+    guide_row("A numeric outcome, with blanks in the outcome or the predictors", "pooled_linear"),
+    guide_row("A yes or no outcome, with blanks in the outcome or the predictors", "pooled_logistic")
   )),
   list(id = "combine", goal = "Combine several studies", rows = list(
     guide_row("One effect and its standard error from each study", "meta_analysis")

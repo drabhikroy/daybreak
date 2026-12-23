@@ -111,7 +111,7 @@ testthat::test_that("every method gives the same numbers under awkward column na
   awkward <- function(n) paste0(n, " ", c("a\"q", "b`t", "c\\s", "d e")[(seq_along(n) - 1) %% 4 + 1])
   numbers <- function(result) {
     tables <- list(result$estimates, result$tests, result$fit)
-    values <- unlist(lapply(tables, function(t) if (is.data.frame(t)) unlist(t[vapply(t, is.numeric, logical(1))])))
+    values <- as.numeric(unlist(lapply(tables, function(t) if (is.data.frame(t)) unlist(t[vapply(t, is.numeric, logical(1))]))))
     unname(round(values[is.finite(values)], 8))
   }
   samples <- names(available_samples())

@@ -10,7 +10,8 @@ Steps for cutting a Daybreak release, in order.
 - [ ] `source("tests/run_tests.R")` passes with the full dependency set installed.
 - [ ] `docs/METHOD_AUDIT.md` names this release and its test column is current.
 - [ ] The app opens, the three landing samples run, and the downloads produce files.
-- [ ] `docs/screenshots/screenshot-operator-1.png` shows this version in the sidebar footer.
+- [ ] `docs/screenshots/screenshot-operator-1.png` shows this version in the sidebar footer,
+      and `collection.png` and `plan-a-study.png` beside it match the app.
 
 ## Tag and push
 

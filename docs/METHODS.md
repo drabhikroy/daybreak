@@ -1,6 +1,6 @@
 # Method directory
 
-Daybreak 1.0.0 contains 56 methods. Statistical and machine-learning choices
+Daybreak 1.1.0 contains 62 methods. Statistical and machine-learning choices
 are shown separately, then grouped by the question a user is asking and not by
 the R package that performs the computation. In the app, Help me choose reaches
 the same methods from a plain description of the situation.
@@ -11,6 +11,7 @@ the same methods from a plain description of the situation.
 | --- | --- | --- |
 | Numeric summaries | Describe numeric columns, with an optional group | N, missing, mean, SD, median, IQR, quartiles, range |
 | Counts and percentages | Describe categorical columns, with an optional split | Counts, within-split percentages |
+| Characteristics by group (Table 1) | Describe the people in a study, with an optional group | Mean and SD, median and quartiles, or count and percent, standardized differences, optional tests |
 | Missing data profile | Locate missing cells and common patterns | Missing counts, percentages, patterns |
 
 ## Compare groups
@@ -104,6 +105,31 @@ and three-level syntax are outside the guided form in this release.
 | Cox proportional hazards model | Time, event indicator, predictors | Hazard ratios, concordance, Schoenfeld check | `survival` |
 | Time-series trend and ARIMA | Ordered time and numeric outcome | ARIMA coefficients, fitted series, Ljung-Box check | Base R |
 
+## Use survey weights
+
+| Method | Structure | Main output | Package |
+| --- | --- | --- | --- |
+| Weighted averages and percentages | Columns to summarize, a weight, optional strata, clusters, and group | Population means and percentages, design-based intervals, design effect | `survey` |
+| Weighted linear regression | Numeric outcome, predictors, and a weight | Design-based coefficients and intervals | `survey` |
+| Weighted logistic regression | Two categories, predictors, and a weight | Design-based odds ratios and intervals | `survey` |
+
+Strata and clusters are optional but should be given when the survey used them,
+because the intervals depend on them. A stratum may also be a predictor.
+Rows with blanks are left out inside the design, so the standard errors still
+reflect the whole sample. Replicate weights and finite population corrections
+are not supported.
+
+## Model data with gaps
+
+| Method | Structure | Main output | Package |
+| --- | --- | --- | --- |
+| Linear regression with gaps filled | Numeric outcome and predictors with blanks, optional helper columns | Pooled coefficients, intervals, and the share of uncertainty due to blanks | `mice` |
+| Logistic regression with gaps filled | Two categories and predictors with blanks, optional helper columns | Pooled odds ratios, intervals, and the share of uncertainty due to blanks | `mice` |
+
+Each model is fitted to every filled-in copy and combined with Rubin's rules and
+the Barnard-Rubin degrees of freedom. This assumes the blanks can be explained
+by the other columns in the model.
+
 ## Combine studies
 
 | Method | Structure | Main output | Package |
@@ -137,16 +163,20 @@ strong from 30, and extreme from 100.
 - Cohen, J. (1960). A coefficient of agreement for nominal scales. *Educational and Psychological Measurement, 20*(1), 37-46.
 - Cohen, J. (1968). Weighted kappa: Nominal scale agreement with provision for scaled disagreement or partial credit. *Psychological Bulletin, 70*(4), 213-220.
 - Colditz, G. A., Brewer, T. F., Berkey, C. S., Wilson, M. E., Burdick, E., Fineberg, H. V., & Mosteller, F. (1994). Efficacy of BCG vaccine in the prevention of tuberculosis. *JAMA, 271*(9), 698-702.
+- Austin, P. C. (2009). Balance diagnostics for comparing the distribution of baseline covariates between treatment groups in propensity-score matched samples. *Statistics in Medicine, 28*(25), 3083-3107.
+- Barnard, J., & Rubin, D. B. (1999). Small-sample degrees of freedom with multiple imputation. *Biometrika, 86*(4), 948-955.
 - Fleiss, J. L., Cohen, J., & Everitt, B. S. (1969). Large sample standard errors of kappa and weighted kappa. *Psychological Bulletin, 72*(5), 323-327.
 - Greenhouse, S. W., & Geisser, S. (1959). On methods in the analysis of profile data. *Psychometrika, 24*(2), 95-112.
 - Gunel, E., & Dickey, J. (1974). Bayes factors for independence in contingency tables. *Biometrika, 61*(3), 545-557.
 - IntHout, J., Ioannidis, J. P. A., Rovers, M. M., & Goeman, J. J. (2016). Plea for routinely presenting prediction intervals in meta-analysis. *BMJ Open, 6*(7), e010247.
 - Lakens, D. (2017). Equivalence tests: A practical primer for t tests, correlations, and meta-analyses. *Social Psychological and Personality Science, 8*(4), 355-362.
 - Landis, J. R., & Koch, G. G. (1977). The measurement of observer agreement for categorical data. *Biometrics, 33*(1), 159-174.
+- Lumley, T. (2004). Analysis of complex survey samples. *Journal of Statistical Software, 9*(8), 1-19.
 - Ly, A., Verhagen, J., & Wagenmakers, E.-J. (2016). Harold Jeffreys's default Bayes factor hypothesis tests: Explanation, extension, and application in psychology. *Journal of Mathematical Psychology, 72*, 19-32.
 - Rouder, J. N., Morey, R. D., Speckman, P. L., & Province, J. M. (2012). Default Bayes factors for ANOVA designs. *Journal of Mathematical Psychology, 56*(5), 356-374.
 - Rouder, J. N., Speckman, P. L., Sun, D., Morey, R. D., & Iverson, G. (2009). Bayesian t tests for accepting and rejecting the null hypothesis. *Psychonomic Bulletin & Review, 16*(2), 225-237.
 - Schuirmann, D. J. (1987). A comparison of the two one-sided tests procedure and the power approach for assessing the equivalence of average bioavailability. *Journal of Pharmacokinetics and Biopharmaceutics, 15*(6), 657-680.
+- van Buuren, S., & Groothuis-Oudshoorn, K. (2011). mice: Multivariate imputation by chained equations in R. *Journal of Statistical Software, 45*(3), 1-67.
 - Viechtbauer, W. (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. *Journal of Educational and Behavioral Statistics, 30*(3), 261-293.
 - Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. *Journal of Statistical Software, 36*(3), 1-48.
 - Wasserstein, R. L., & Lazar, N. A. (2016). The ASA statement on p-values: Context, process, and purpose. *The American Statistician, 70*(2), 129-133.

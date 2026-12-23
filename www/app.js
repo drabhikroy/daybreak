@@ -259,6 +259,9 @@
     if (panel) {
       panel.classList.add("active");
       panel.setAttribute("aria-hidden", "false");
+      // Shiny holds back anything it believes is hidden until it hears this
+      // event, and it only listens for it through jQuery.
+      if (window.jQuery) window.jQuery(panel).trigger("shown");
     }
   }
 
@@ -477,6 +480,56 @@
     // A model card reports its own name. The server checks the name against
     // the same pattern it uses everywhere before doing anything with it.
     if (model) send("model_choice", model.getAttribute("data-model"));
+    const collected = event.target.closest("[data-collection]");
+    if (collected) send("collection_action", collected.getAttribute("data-collection"));
+  });
+
+  // The button beside the verdict opens the download section and moves to it,
+  // which saves a scroll past the whole reading.
+  document.addEventListener("click", function (event) {
+    const opener = event.target.closest("[data-open-result-tab]");
+    if (!opener) return;
+    const name = opener.getAttribute("data-open-result-tab");
+    const tab = document.getElementById("result-tab-" + name);
+    if (!tab) return;
+    showResultTab(name, tab);
+    tab.focus({ preventScroll: true });
+    const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    tab.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  });
+
+  // A formatted copy goes to the clipboard as a page fragment, which is what
+  // lets a word processor keep the rules and italics. The figure is left out,
+  // because word processors drop pictures that arrive this way.
+  document.addEventListener("click", function (event) {
+    const button = event.target.closest("[data-copy-rich]");
+    if (!button) return;
+    const source = document.getElementById(button.getAttribute("data-copy-rich"));
+    if (!source) return;
+    const label = button.querySelector(".copy-rich-label");
+    const resting = "Copy text and tables";
+    const say = function (text) {
+      if (label) label.textContent = text;
+      window.setTimeout(function () { if (label) label.textContent = resting; }, 2600);
+    };
+    const copy = source.cloneNode(true);
+    copy.querySelectorAll("img").forEach(function (image) { image.remove(); });
+    const byHand = function () {
+      const range = document.createRange();
+      range.selectNodeContents(source);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      say("Selected, now press copy");
+    };
+    if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
+      navigator.clipboard.write([new window.ClipboardItem({
+        "text/html": new Blob([copy.innerHTML], { type: "text/html" }),
+        "text/plain": new Blob([source.innerText || source.textContent], { type: "text/plain" }),
+      })]).then(function () { say("Copied"); }, byHand);
+    } else {
+      byHand();
+    }
   });
 
   // Copying the script uses the clipboard interface where the browser grants

@@ -37,6 +37,9 @@ source("R/engines_core.R")
 source("R/engines_advanced.R")
 source("R/engines_ml.R")
 source("R/engines_extra.R")
+source("R/engines_design.R")
+source("R/preparation.R")
+source("R/planning.R")
 source("R/reporting.R")
 source("R/explanations.R")
 source("R/session_state.R")
@@ -44,6 +47,9 @@ source("R/local_models.R")
 source("R/runtime.R")
 source("R/plots.R")
 source("R/exports.R")
+source("R/manuscript.R")
+source("R/manuscript_writers.R")
+source("R/collection.R")
 source("R/ui_helpers.R")
 
 # Loaded before anything else so that the sidebar footer, the exports, and the
@@ -86,8 +92,10 @@ ui <- fluidPage(
       div(class = "header-nav-group",
         tags$a(href = "#methods-panel", class = "header-button", role = "button",
                icon_svg("chart"), span(class = "header-text", "Methods")),
-        tags$a(href = "#formats-panel", class = "header-button", role = "button",
-               icon_svg("data"), span(class = "header-text", "Data formats")),
+        tags$a(href = "#plan-panel", class = "header-button", role = "button",
+               icon_svg("plan"), span(class = "header-text", "Plan a study")),
+        tags$a(href = "#collection-panel", class = "header-button", role = "button",
+               icon_svg("stack"), span(class = "header-text", "Collection"), uiOutput("collection_count", inline = TRUE)),
         tags$a(href = "#help-panel", class = "header-button", role = "button",
                icon_svg("help"), span(class = "header-text", "Help")),
         tags$a(href = "#models-panel", class = "header-button", role = "button",
@@ -144,7 +152,8 @@ ui <- fluidPage(
                 selectInput("decimal_mark", "Decimal mark", c("Period: 12.5" = ".", "Comma: 12,5" = ",")))
           ),
           div(class = "data-note", icon_svg("data"),
-              span("CSV, TSV, Excel, LibreOffice ODS, SPSS, Stata, SAS, R, JSON, Parquet, and Feather files are accepted."))
+              span("CSV, TSV, Excel, LibreOffice ODS, SPSS, Stata, SAS, R, JSON, Parquet, and Feather files are accepted. ",
+                   tags$a(href = "#formats-panel", role = "button", "See how to lay out a file.")))
         ),
         div(class = "source-divider", span("or")),
         div(class = "source-choice-card sample-source-card",
@@ -190,7 +199,7 @@ ui <- fluidPage(
       div(class = "main-inner", uiOutput("landing_visibility_style"),
           div(class = "working-bar", `aria-hidden` = "true"),
           div(id = "landing-page", landing_page_ui()),
-          uiOutput("data_summary"), uiOutput("data_preview_inline"),
+          uiOutput("data_summary"),
           uiOutput("method_summary"), uiOutput("main_results"))
     )
   ),
@@ -200,6 +209,10 @@ ui <- fluidPage(
   static_dialog_ui("help-panel", "Help with Daybreak", help_ui()),
   static_dialog_ui("models-panel", "Local language models", local_models_ui()),
   static_dialog_ui("session-panel", "Save or open a session", session_file_ui()),
+  static_dialog_ui("prepare-panel", "Filter and recode", preparation_ui()),
+  static_dialog_ui("labels-panel", "Label columns", labels_ui()),
+  static_dialog_ui("plan-panel", "Plan a study", plan_ui()),
+  static_dialog_ui("collection-panel", "Collection", collection_ui()),
   static_dialog_ui("imputation-panel", "Missing-data workspace", imputation_ui()),
   static_dialog_ui("tour-panel", "A quick walkthrough", tour_ui()),
   div(id = "connection-warning", class = "connection-warning", role = "alert",
@@ -231,6 +244,12 @@ server <- function(input, output, session) {
     imputation_label = NULL,
     imputation_columns = character(0),
     imputation_filled = 0L,
+    base_data = NULL,
+    steps = list(),
+    labels = character(0),
+    prep_message = NULL,
+    collection = list(),
+    collection_next = 1L,
     roles = NULL,
     options = NULL,
     pending_roles = NULL,
@@ -305,6 +324,12 @@ server <- function(input, output, session) {
 
   load_data_state <- function(data, name, source, sample_id = NULL) {
     state$data <- data
+    # The collection is left alone here. Someone may well gather results from
+    # several files into one document.
+    state$base_data <- data
+    state$steps <- list()
+    state$labels <- character(0)
+    state$prep_message <- NULL
     state$data_name <- name
     state$data_source <- source
     state$sample_id <- sample_id
@@ -458,7 +483,7 @@ server <- function(input, output, session) {
     if (isTRUE(state$restoring_session) && !is.null(state$pending_roles) &&
         identical(input$method, state$pending_roles$method_id)) {
       session$onFlushed(function() {
-        restore_option_inputs(state$pending_options)
+        restore_option_inputs(isolate(state$pending_options))
         state$restoring_session <- FALSE
         state$restore_waiting_for_method <- FALSE
       }, once = TRUE)
@@ -502,40 +527,33 @@ server <- function(input, output, session) {
     if (is.null(data)) return(NULL)
     sig <- data_signature(data)
     missing <- sum(is.na(data))
-    div(id = "data-summary", class = "data-summary-strip",
+    shown <- min(nrow(data), 30L)
+    steps <- length(state$steps); labels <- length(state$labels)
+    # One card for the data: what it is, what can be done to it, and its rows.
+    div(id = "data-summary", class = "data-card",
+      div(class = "data-summary-strip",
         div(class = "data-summary-facts", icon_svg("data"),
             span(strong(state$data_name)),
             span(sprintf("%s rows", format(nrow(data), big.mark = ","))),
             span(sprintf("%s columns", format(ncol(data), big.mark = ","))),
-            span(sprintf("%s numeric", length(sig$numeric))),
             span(sprintf("%s missing cells", format(missing, big.mark = ","))),
+            if (steps) span(class = "imputed-badge", sprintf("%d step%s, %s of %s rows", steps, if (steps == 1L) "" else "s", format(nrow(data), big.mark = ","), format(nrow(state$base_data), big.mark = ","))),
+            if (labels) span(class = "imputed-badge", sprintf("%d label%s", labels, if (labels == 1L) "" else "s")),
             if (!is.null(state$imputation_label)) span(class = "imputed-badge", state$imputation_label)),
         div(class = "data-summary-actions",
+            tags$a(href = "#prepare-panel", class = "summary-action btn", role = "button", icon_svg("filter"), "Filter or recode"),
+            tags$a(href = "#labels-panel", class = "summary-action btn", role = "button", icon_svg("tag"), "Label columns"),
             if (missing > 0 || !is.null(state$imputation_label)) {
-              tags$a(href = "#imputation-panel", class = "summary-action btn",
+              tags$a(href = "#imputation-panel", class = "summary-action btn", role = "button",
                      icon_svg("data"), if (is.null(state$imputation_label)) "Handle missing data" else "Missing-data workspace")
-            },
-            tags$a(href = "#data-preview", class = "summary-action btn",
-                   icon_svg("table"), "View raw data")))
-  })
-
-  output$data_preview_inline <- renderUI({
-    data <- state$data
-    if (is.null(data)) return(NULL)
-    shown <- min(nrow(data), 30L)
-    tags$details(
-      id = "data-preview", class = "inline-data-preview", open = if (is.null(state$result)) "open" else NULL,
-      tags$summary(
-        div(class = "inline-data-title", icon_svg("table"),
-            span(strong("Raw data"), tags$small(sprintf("First %s of %s rows", shown, format(nrow(data), big.mark = ","))))),
-        span(class = "inline-data-toggle", "Show or hide")
-      ),
-      div(class = "inline-data-body",
-          table_ui(utils::head(data, shown)),
-          div(class = "inline-data-footer",
-              span("The download contains every row."),
-              downloadButton("download_current_data", "Download full data as CSV", class = "download-btn compact-download")))
-    )
+            })),
+      tags$details(id = "data-preview", class = "inline-data-preview", open = if (is.null(state$result)) "open" else NULL,
+        tags$summary(sprintf("Rows, first %s of %s", shown, format(nrow(data), big.mark = ","))),
+        div(class = "inline-data-body",
+            table_ui(utils::head(data, shown)),
+            div(class = "inline-data-footer",
+                span("The download contains every row."),
+                downloadButton("download_current_data", "Download full data as CSV", class = "download-btn compact-download")))))
   })
 
   output$method_summary <- renderUI({
@@ -658,7 +676,7 @@ server <- function(input, output, session) {
       } else {
         defaults[[r$id]]
       }
-      role_input(r, data = data, current = current)
+      role_input(r, data = data, current = current, labels = state$labels)
     }))
   })
 
@@ -699,6 +717,15 @@ server <- function(input, output, session) {
       state$sample_id <- saved$sample_id
       state$original_data <- saved$original_data
       state$original_data_name <- saved$original_data_name
+      state$steps <- saved$steps %||% list()
+      state$base_data <- saved$base_data %||% saved$original_data %||% saved$data
+      state$labels <- saved$labels %||% character(0)
+      state$prep_message <- NULL
+      # An empty collection in the file never wipes out one already gathered.
+      if (length(saved$collection)) {
+        state$collection <- saved$collection
+        state$collection_next <- max(vapply(saved$collection, function(x) as.numeric(x$id), numeric(1))) + 1
+      }
       state$imputation_model <- NULL
       state$imputation_label <- saved$imputation_label
       state$imputation_columns <- saved$imputation_columns %||% character(0)
@@ -716,12 +743,15 @@ server <- function(input, output, session) {
       state$pending_options <- saved$options
       updateSelectInput(session, "method", selected = saved$method_id)
       session$onFlushed(function() {
-        if (!isTRUE(state$restore_waiting_for_method)) restore_option_inputs(saved$options)
+        # A callback like this one runs outside any reactive context, and
+        # reading state there without isolate() stops the whole app.
+        waiting <- isTRUE(isolate(state$restore_waiting_for_method))
+        if (!waiting) restore_option_inputs(saved$options)
         session$sendCustomMessage("restore-display", list(theme = saved$theme, palette = saved$palette))
         session$sendCustomMessage("landing-visibility", list(show = FALSE))
         session$sendCustomMessage("workflow-progress", list(step = 3))
         session$sendCustomMessage("close-static-dialog", list(id = "session-panel"))
-        if (!isTRUE(state$restore_waiting_for_method)) state$restoring_session <- FALSE
+        if (!waiting) state$restoring_session <- FALSE
       }, once = TRUE)
       send_method_feasibility(saved$data)
       state$session_message <- list(ok = TRUE, text = sprintf("Opened %s with %s rows and %s columns.", state$data_name, format(nrow(saved$data), big.mark = ","), format(ncol(saved$data), big.mark = ",")))
@@ -746,7 +776,8 @@ server <- function(input, output, session) {
     if (is.null(state$result)) {
       return(suggestion_cards_ui(data))
     }
-    result_tabs_ui(state$result, state$narrative, state$accessible, stale = settings_moved_on())
+    result_tabs_ui(state$result, state$narrative, state$accessible, stale = settings_moved_on(),
+                   manuscript = isolate(manuscript_choices()))
   })
 
   # The banner sits inside the result panel, so its button is a separate input.
@@ -772,14 +803,17 @@ server <- function(input, output, session) {
 
   # One run path for the button, the keyboard shortcut, the stale banner, and
   # the quick-start cards, so all four produce exactly the same result.
-  execute_run <- function() {
+  #
+  # A change to the rows or the labels repeats the last run with the choices it
+  # was made with, which is what `saved` carries.
+  execute_run <- function(saved = NULL) {
     method_id <- input$method %||% "descriptives"
-    roles <- current_role_values(method_id)
+    roles <- saved$roles %||% current_role_values(method_id)
     tryCatch({
       data <- state$data
       req(data)
-      roles <- collect_roles(input, ANALYSES[[method_id]])
-      opts <- collect_options(input)
+      roles <- saved$roles %||% collect_roles(input, ANALYSES[[method_id]])
+      opts <- saved$options %||% collect_options(input)
       # Bootstrapped mediation, multilevel fits, and the resampling methods can
       # run for several seconds on a large file. Without a progress message the
       # only feedback is a button that has already returned to its normal
@@ -788,11 +822,12 @@ server <- function(input, output, session) {
         message = sprintf("Running %s", tolower(ANALYSES[[method_id]]$name)),
         detail = "Fitting the model and building the tables.",
         value = 0.45,
-        run_analysis(method_id, data, roles, opts)
+        run_labeled_analysis(method_id, data, roles, opts, state$labels)
       )
+      if (length(state$steps)) result$preparation <- list(steps = state$steps, before = nrow(state$base_data), after = nrow(data))
       if (!is.null(state$imputation_label)) {
         note <- if (inherits(state$imputation_model, "mids")) {
-          "This result uses the first completed MICE dataset. Inferential standard errors and intervals are not pooled across imputations; use the downloadable MICE object for a pooled analysis."
+          "This result uses the first completed MICE dataset. Its intervals do not include the uncertainty of the filling. For a regression that does, return to the original data and choose Linear regression with gaps filled or Logistic regression with gaps filled."
         } else {
           sprintf("This result uses a working copy prepared with %s. The displayed uncertainty does not include uncertainty from filling missing values.", tolower(state$imputation_label))
         }
@@ -833,6 +868,282 @@ server <- function(input, output, session) {
     state$pending_run <- NULL
     execute_run()
   })
+
+  # Preparing the data -------------------------------------------------------
+  #
+  # The form is rebuilt whenever the columns change, so the current choices are
+  # carried over first. Any that still make sense come back.
+  keep_choices <- function(columns) {
+    method_id <- input$method %||% "descriptives"
+    values <- current_role_values(method_id)
+    for (item in ANALYSES[[method_id]]$roles) {
+      if (identical(item$type, "lavaan_text")) next
+      kept <- values[[item$id]][values[[item$id]] %in% columns]
+      if (!length(kept)) kept <- if (grepl("many|predictors", item$type)) character(0) else NULL
+      values[[item$id]] <- if (is.null(kept) && !isTRUE(item$required)) "" else kept
+    }
+    state$pending_roles <- list(method_id = method_id, values = values)
+  }
+
+  repeat_last_run <- function(columns, change) {
+    saved <- if (!is.null(state$result)) list(roles = state$roles, options = state$options) else NULL
+    keep_choices(columns)
+    change()
+    clear_result_state()
+    send_method_feasibility(state$data)
+    used <- if (is.null(saved)) character(0) else unlist(saved$roles[setdiff(names(saved$roles), "model_syntax")], use.names = FALSE)
+    if (!is.null(saved) && all(used[nzchar(used)] %in% columns)) execute_run(saved)
+  }
+
+  set_steps <- function(steps) {
+    if (!is.null(state$imputation_label)) stop("Blank cells have been filled in this copy. Return to the original data in the missing-data workspace first, then change the steps.")
+    prepared <- apply_steps(state$base_data, steps)
+    labels <- state$labels[names(state$labels) %in% names(prepared)]
+    repeat_last_run(names(prepared), function() {
+      state$steps <- steps
+      state$data <- prepared
+      state$labels <- labels
+    })
+  }
+
+  output$prep_status <- renderUI({
+    if (is.null(state$data)) return(div(class = "empty-table", "Load a file or example before adding a step."))
+    if (!is.null(state$imputation_label)) return(div(class = "imputation-status", icon_svg("help"), div(strong("Filled-in copy active"), p("Return to the original data in the missing-data workspace before changing these steps."))))
+    p(class = "tool-count", sprintf("%s of %s rows in use.", format(nrow(state$data), big.mark = ","), format(nrow(state$base_data), big.mark = ",")))
+  })
+
+  output$prep_steps <- renderUI({
+    if (!length(state$steps)) return(NULL)
+    tags$section(class = "tool-card", h3("Steps so far"),
+      tags$ol(class = "prep-list", lapply(state$steps, function(step) tags$li(step_words(step, state$labels)))),
+      div(class = "tool-actions",
+          actionButton("prep_undo", "Undo the last step", class = "model-secondary-button"),
+          if (length(state$steps) > 1L) actionButton("prep_reset", "Start over", class = "model-secondary-button")),
+      tags$details(class = "ms-more", tags$summary("Show the R code"), tags$pre(class = "code-block", tags$code(paste(unlist(lapply(state$steps, step_code)), collapse = "\n")))))
+  })
+
+  prep_columns <- reactive({
+    req(state$data)
+    numeric <- vapply(state$data, is.numeric, logical(1))
+    dates <- vapply(state$data, inherits, logical(1), what = c("Date", "POSIXt"))
+    names(state$data)[switch(input$prep_kind %||% "filter", recode = !numeric & !dates, bands = , categories = numeric, rep(TRUE, length(numeric)))]
+  })
+
+  output$prep_column_control <- renderUI({
+    columns <- prep_columns()
+    if (!length(columns)) return(p(class = "ms-hint", "No column in this file fits that step."))
+    kept <- isolate(input$prep_column)
+    selectInput("prep_column", "Column", label_choices(columns, state$labels), if (isTRUE(kept %in% columns)) kept else columns[1], selectize = FALSE)
+  })
+
+  output$prep_controls <- renderUI({
+    req(state$data, input$prep_column, input$prep_column %in% prep_columns())
+    x <- state$data[[input$prep_column]]; kind <- input$prep_kind %||% "filter"
+    categories <- if (is.numeric(x)) NULL else if (is.factor(x)) levels(droplevels(x)) else sort(unique(as.character(x[!is.na(x)])))
+    pick <- function(id, label) selectizeInput(id, label, categories, multiple = TRUE, options = list(plugins = list("remove_button")))
+    switch(kind,
+      filter = if (is.numeric(x)) tagList(
+          div(class = "tool-grid",
+            selectInput("prep_operator", "Keep rows where it", c(FILTER_OPERATORS, "is not blank" = "present"), selectize = FALSE),
+            conditionalPanel("input.prep_operator != 'present'", numericInput("prep_value", "Number", NA)),
+            conditionalPanel("input.prep_operator == 'between'", numericInput("prep_value_two", "And", NA))),
+          p(class = "ms-hint", sprintf("This column runs from %s to %s.", number_text(min(x, na.rm = TRUE)), number_text(max(x, na.rm = TRUE)))))
+        else tagList(checkboxInput("prep_present", "Only drop the rows where it is blank", FALSE), conditionalPanel("!input.prep_present", pick("prep_categories", "Categories to keep"))),
+      recode = div(class = "tool-grid", pick("prep_categories", "Categories to rename or combine"), textInput("prep_name", "New category name")),
+      bands = tagList(div(class = "tool-grid", textInput("prep_cuts", "Each new band starts at", placeholder = "18, 35, 65"), textInput("prep_new_column", "Name of the new column", paste(input$prep_column, "group"))),
+                      textInput("prep_band_names", "Band names, in order (optional)", placeholder = "Under 18, 18 to 34, 35 to 64, 65 and over"),
+                      p(class = "ms-hint", sprintf("This column runs from %s to %s.", number_text(min(x, na.rm = TRUE)), number_text(max(x, na.rm = TRUE))))),
+      categories = p(class = "ms-hint", "Use this when the numbers are codes, such as 1 for control and 2 for treatment."))
+  })
+
+  output$prep_message <- renderUI({
+    if (is.null(state$prep_message)) return(NULL)
+    div(class = "tool-message", role = "alert", icon_svg("alert"), span(state$prep_message))
+  })
+
+  change_steps <- function(build, done) {
+    state$prep_message <- NULL
+    tryCatch({
+      req(state$data)
+      set_steps(build())
+      showNotification(done(), type = "message", duration = 4)
+    }, error = function(e) if (nzchar(conditionMessage(e))) state$prep_message <- conditionMessage(e))
+  }
+
+  observeEvent(input$prep_add, {
+    change_steps(function() {
+      kind <- input$prep_kind; column <- input$prep_column
+      if (is.null(column)) stop("No column in this file fits that step.")
+      numeric <- is.numeric(state$data[[column]])
+      step <- make_step(state$data, kind, column,
+        values = if (kind == "filter" && numeric) c(input$prep_value, input$prep_value_two) else input$prep_categories,
+        operator = if (numeric) input$prep_operator else if (isTRUE(input$prep_present)) "present" else "in",
+        name = if (kind == "bands") input$prep_new_column else input$prep_name, cuts = input$prep_cuts, band_names = input$prep_band_names)
+      c(state$steps, list(step))
+    }, function() paste0(step_words(state$steps[[length(state$steps)]], state$labels), "."))
+  }, ignoreInit = TRUE)
+  observeEvent(input$prep_undo, change_steps(function() utils::head(state$steps, -1L), function() "The last step was undone."), ignoreInit = TRUE)
+  observeEvent(input$prep_reset, change_steps(function() list(), function() "All steps were removed."), ignoreInit = TRUE)
+
+  # Labels -------------------------------------------------------------------
+  LABEL_FIELDS <- 80L
+  label_draft <- reactiveVal(NULL)
+
+  output$label_fields <- renderUI({
+    if (is.null(state$data)) return(div(class = "empty-table", "Load a file or example before naming its columns."))
+    columns <- utils::head(names(state$data), LABEL_FIELDS)
+    shown <- label_draft() %||% state$labels
+    stored <- stored_labels(state$data)
+    tagList(
+      if (length(stored)) div(class = "tool-message is-note", icon_svg("tag"), span(sprintf("This file carries its own labels for %d columns.", length(stored))),
+                              actionButton("label_from_file", "Fill them in", class = "model-secondary-button")),
+      div(class = "label-grid", lapply(seq_along(columns), function(n) textInput(paste0("label_", n), columns[n], if (columns[n] %in% names(shown)) shown[[columns[n]]] else "", placeholder = columns[n]))),
+      if (ncol(state$data) > LABEL_FIELDS) p(class = "ms-hint", sprintf("The first %d columns are listed.", LABEL_FIELDS)),
+      uiOutput("label_message"),
+      div(class = "tool-actions", actionButton("label_save", "Use these labels", class = "model-primary-button"),
+          if (length(state$labels)) actionButton("label_clear", "Remove all labels", class = "model-secondary-button")))
+  })
+
+  label_problem <- reactiveVal(NULL)
+  output$label_message <- renderUI(if (!is.null(label_problem())) div(class = "tool-message", role = "alert", icon_svg("alert"), span(label_problem())))
+  observeEvent(state$data, { label_draft(NULL); label_problem(NULL) })
+  observeEvent(input$label_from_file, label_draft(stored_labels(state$data)), ignoreInit = TRUE)
+
+  apply_labels <- function(labels) {
+    label_problem(NULL)
+    tryCatch({
+      checked <- clean_labels(labels, names(state$data))
+      repeat_last_run(names(state$data), function() state$labels <- checked)
+      label_draft(NULL)
+      showNotification(if (length(checked)) sprintf("%d label%s in use.", length(checked), if (length(checked) == 1L) " is" else "s are") else "Column names are back in use.", type = "message", duration = 4)
+    }, error = function(e) label_problem(conditionMessage(e)))
+  }
+  observeEvent(input$label_save, {
+    req(state$data)
+    columns <- utils::head(names(state$data), LABEL_FIELDS)
+    typed <- vapply(seq_along(columns), function(n) input[[paste0("label_", n)]] %||% "", character(1))
+    apply_labels(stats::setNames(typed, columns))
+  }, ignoreInit = TRUE)
+  observeEvent(input$label_clear, apply_labels(character(0)), ignoreInit = TRUE)
+
+  # Planning -----------------------------------------------------------------
+  output$plan_controls <- renderUI(plan_controls_ui(input$plan_design %||% "two_means"))
+
+  study_plan <- reactive({
+    design <- input$plan_design %||% "two_means"
+    # The controls for a new design arrive a moment after the design does.
+    waiting <- switch(design, two_proportions = "plan_base", anova = "plan_groups", regression = "plan_tested", mean_precision = "plan_spread", share_precision = "plan_share", correlation_precision = "plan_r", "plan_effect")
+    req(!is.null(input[[waiting]]), !is.null(input$plan_effect))
+    tryCatch(plan_study(design, input$plan_solve %||% "size", input$plan_effect, input$plan_n, input$plan_power %||% 0.8, input$plan_alpha %||% 0.05, input$plan_base %||% 0.3,
+                        input$plan_groups %||% 3, input$plan_tested %||% 1, input$plan_others %||% 0, input$plan_level %||% 0.95, input$plan_spread %||% 10, input$plan_share %||% 0.5,
+                        input$plan_r %||% 0.3, input$plan_cluster %||% 1, input$plan_icc %||% 0, input$plan_dropout %||% 0),
+             error = function(e) list(problem = conditionMessage(e)))
+  })
+
+  output$plan_result <- renderUI({
+    p <- study_plan()
+    if (!is.null(p$problem)) return(div(class = "tool-message", role = "alert", icon_svg("alert"), span(p$problem)))
+    big <- switch(p$solve, size = format(p$total, big.mark = ",", scientific = FALSE), power = fmt_pct(p$power), effect = if (p$design %in% c("two_proportions", "regression")) fmt_pct(p$effect) else fmt_num(p$effect, 2))
+    under <- switch(p$solve, size = if (p$arms > 1) sprintf("people in all, %s in each of %d groups", format(p$recruit, big.mark = ","), p$arms) else "people", power = "power",
+                    effect = if (p$design == "two_proportions") "the nearest share in the second group it could tell apart" else paste("smallest", tolower(sub("^(.)", "\\L\\1", PLAN_DESIGNS[[p$design]]$effect, perl = TRUE))))
+    tagList(
+      div(class = "plan-answer", span(class = "plan-number", big), span(under)),
+      div(class = "plan-sentence", p(id = "plan-sentence", p$sentence),
+          tags$button(type = "button", class = "btn copy-code-button", `data-copy-target` = "plan-sentence", icon_svg("copy"), span(class = "copy-code-label", "Copy"))),
+      plotOutput("plan_plot", height = "300px"),
+      tags$details(class = "ms-more", tags$summary("Show the R code"), tags$pre(class = "code-block", tags$code(paste(p$code, collapse = "\n")))))
+  })
+
+  output$plan_plot <- renderPlot({
+    p <- study_plan()
+    req(is.null(p$problem))
+    plan_plot(p, input$theme_mode %||% "dark", input$color_palette %||% "standard")
+  }, res = 100, bg = "transparent")
+
+  # The collection -----------------------------------------------------------
+  add_to_collection <- function(build) {
+    tryCatch({
+      if (length(state$collection) >= COLLECTION_LIMIT) stop(sprintf("The collection holds up to %d results. Remove one before adding another.", COLLECTION_LIMIT))
+      item <- build(state$collection_next)
+      same <- vapply(state$collection, function(x) item$kind == "result" && x$kind == "result" && identical(x$result$created, item$result$created), logical(1))
+      if (any(same)) stop("This result is already in the collection.")
+      state$collection <- c(state$collection, list(item))
+      state$collection_next <- state$collection_next + 1L
+      showNotification(sprintf("Saved. The collection now holds %d.", length(state$collection)), type = "message", duration = 4)
+    }, error = function(e) showNotification(conditionMessage(e), type = "warning", duration = 7))
+  }
+  observeEvent(input$collect_result, {
+    req(state$result)
+    add_to_collection(function(id) collection_item(state$result, id))
+  }, ignoreInit = TRUE)
+
+  output$collection_count <- renderUI(if (length(state$collection)) span(class = "header-count", length(state$collection), span(class = "visually-hidden", " saved")))
+
+  observeEvent(input$collection_action, {
+    parts <- strsplit(as.character(input$collection_action), ":", fixed = TRUE)[[1]]
+    at <- match(suppressWarnings(as.numeric(parts[2])), vapply(state$collection, function(x) as.numeric(x$id), numeric(1)))
+    if (is.na(at)) return()
+    items <- state$collection
+    if (parts[1] == "remove") items[[at]] <- NULL
+    else {
+      other <- if (parts[1] == "up") at - 1L else at + 1L
+      if (other < 1L || other > length(items)) return()
+      items[c(at, other)] <- items[c(other, at)]
+    }
+    state$collection <- items
+  }, ignoreInit = TRUE)
+
+  collection_choices <- reactive({
+    list(style = input$col_style %||% "apa", contents = input$col_contents %||% "all", format = input$col_format %||% "docx", digits = input$col_digits %||% "2", dpi = input$col_dpi %||% "300",
+         first_table = input$col_first_table %||% 1, first_figure = input$col_first_figure %||% 1, author = input$col_author %||% "", grayscale = isTRUE(input$col_grayscale))
+  })
+  collection_document <- reactive({
+    req(length(state$collection))
+    picked <- collection_choices()
+    build_collection(state$collection, picked$style, picked$contents, as.integer(picked$digits), picked$first_table, picked$first_figure, picked$author, input$color_palette %||% "standard", picked$grayscale)
+  })
+
+  output$collection_body <- renderUI({
+    items <- state$collection
+    if (!length(items)) return(empty_state_ui("Nothing saved yet", "Open a result and press Save to collection at the top of it.", "stack"))
+    models <- Filter(function(x) x$kind == "result" && x$result$method %in% COMPARABLE_MODELS, items)
+    tagList(
+      collection_list_ui(items),
+      if (length(models) > 1L) tags$section(class = "tool-card", h3("Put models side by side"),
+        p(class = "ms-hint", sprintf("Choose 2 to %d saved models made with the same method.", COMPARISON_LIMIT)),
+        div(class = "tool-grid is-wide", selectizeInput("compare_ids", "Models, in order", stats::setNames(vapply(models, function(x) as.character(x$id), character(1)), vapply(models, `[[`, character(1), "title")), multiple = TRUE,
+                       options = list(plugins = list("remove_button"), maxItems = COMPARISON_LIMIT)),
+            actionButton("compare_add", "Add the table", class = "model-secondary-button"))),
+      manuscript_panel_ui(isolate(collection_choices()), "col", "Export the collection", "Everything above becomes one document, in this order."))
+  })
+
+  observeEvent(input$compare_add, {
+    ids <- as.numeric(input$compare_ids)
+    known <- vapply(state$collection, function(x) as.numeric(x$id), numeric(1))
+    add_to_collection(function(id) comparison_item(lapply(state$collection[match(ids, known)], `[[`, "result"), id))
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$col_contents, {
+    picked <- input$col_format %||% "docx"; text_only <- identical(input$col_contents, "text")
+    if (text_only && picked %in% MANUSCRIPT_IMAGES) picked <- "docx"
+    updateSelectInput(session, "col_format", choices = manuscript_format_choices(!text_only), selected = picked)
+  })
+
+  output$col_preview <- renderUI({
+    document <- collection_document()
+    if (!length(document$blocks)) return(p(class = "ms-empty", "Nothing of that kind is in the collection."))
+    withProgress(message = "Laying out the collection", value = 0.5,
+      div(id = "col-paper", class = "ms-paper", HTML(manuscript_html_body(document, manuscript_figure_uri(document, dpi = 90)))))
+  })
+  output$col_filetype_note <- renderText({
+    format <- input$col_format %||% "docx"
+    if (manuscript_extension(collection_document(), format) != "zip") return("")
+    if (format == "tex") "You will get one ZIP with the LaTeX source and the figures it points to." else "You will get one ZIP with each table and figure as its own numbered picture."
+  })
+  output$download_collection <- downloadHandler(
+    filename = function() sprintf("daybreak-collection-%s.%s", collection_choices()$style, manuscript_extension(collection_document(), collection_choices()$format)),
+    content = function(file) withProgress(message = "Writing the collection", value = 0.5, write_manuscript(collection_document(), file, collection_choices()$format, as.integer(collection_choices()$dpi)))
+  )
 
   output$main_plot <- renderPlot({
     req(state$result)
@@ -1300,6 +1611,7 @@ server <- function(input, output, session) {
         original_data = state$original_data, original_data_name = state$original_data_name,
         imputation_label = state$imputation_label, imputation_columns = state$imputation_columns,
         imputation_filled = state$imputation_filled,
+        base_data = if (length(state$steps)) state$base_data else NULL, steps = state$steps, labels = state$labels, collection = state$collection,
         theme = input$theme_mode %||% "dark", palette = input$color_palette %||% "standard"
       )
       write_daybreak_session(payload, file)
@@ -1322,6 +1634,54 @@ server <- function(input, output, session) {
       plot <- analysis_plot(state$result, input$theme_mode %||% "dark", input$color_palette %||% "standard")
       export_plot(plot, file, input$plot_format %||% "png", input$plot_quality %||% "print",
                   input$plot_size %||% "standard", style$background)
+    }
+  )
+
+  # The result page is rebuilt after every run. These choices are read back
+  # into it, so someone writing in MLA picks MLA once and not once per result.
+  manuscript_choices <- reactive({
+    list(style = input$ms_style %||% "apa", contents = input$ms_contents %||% "all", format = input$ms_format %||% "docx",
+         digits = input$ms_digits %||% "2", dpi = input$ms_dpi %||% "300", first_table = input$ms_first_table %||% 1,
+         first_figure = input$ms_first_figure %||% 1, author = input$ms_author %||% "", grayscale = isTRUE(input$ms_grayscale))
+  })
+
+  manuscript_document <- reactive({
+    req(state$result)
+    picked <- manuscript_choices()
+    build_manuscript(state$result, picked$style, picked$contents, as.integer(picked$digits), picked$first_table, picked$first_figure,
+                     picked$author, input$color_palette %||% "standard", picked$grayscale)
+  })
+
+  # Results text has no picture form, so the picture types leave the list
+  # instead of failing after the button is pressed.
+  observeEvent(input$ms_contents, {
+    picked <- input$ms_format %||% "docx"
+    text_only <- identical(input$ms_contents, "text")
+    if (text_only && picked %in% MANUSCRIPT_IMAGES) picked <- "docx"
+    updateSelectInput(session, "ms_format", choices = manuscript_format_choices(!text_only), selected = picked)
+  })
+
+  output$ms_preview <- renderUI({
+    document <- manuscript_document()
+    if (!length(document$blocks)) return(p(class = "ms-empty", "This method reports no tables. Choose the figure, the results text, or the whole results section."))
+    div(id = "ms-paper", class = "ms-paper", HTML(manuscript_html_body(document, manuscript_figure_uri(document, dpi = 110))))
+  })
+
+  output$ms_filetype_note <- renderText({
+    format <- input$ms_format %||% "docx"
+    if (manuscript_extension(manuscript_document(), format) != "zip") return("")
+    if (format == "tex") "You will get one ZIP with the LaTeX source and the figure it points to."
+    else "You will get one ZIP with each table and figure as its own numbered picture."
+  })
+
+  output$download_manuscript <- downloadHandler(
+    filename = function() {
+      picked <- manuscript_choices()
+      sprintf("daybreak-%s-%s.%s", state$result$method, picked$style, manuscript_extension(manuscript_document(), picked$format))
+    },
+    content = function(file) {
+      picked <- manuscript_choices()
+      write_manuscript(manuscript_document(), file, picked$format, as.integer(picked$dpi))
     }
   )
 

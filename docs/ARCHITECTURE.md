@@ -1,12 +1,12 @@
 # Architecture
 
-Daybreak is a single-process Shiny application with thirteen boundaries.
+Daybreak is a single-process Shiny application with seventeen boundaries.
 
 1. `catalog.R` states what methods exist and what column roles they require.
 2. `data_io.R` reads files and converts labeled columns into explicit factors.
 3. `imputation.R` prepares a recoverable working copy and leaves the loaded
    data object available for restoration.
-4. The core, advanced, machine-learning, and extra engine files compute results
+4. The core, advanced, machine-learning, extra, and design engine files compute results
    and return one result-record shape. `evidence.R` then adds a Bayes factor to
    the methods that have one and weighs it with the interval for the verdict.
 5. `reporting.R` reads completed values and assembles the statistical
@@ -27,6 +27,16 @@ Daybreak is a single-process Shiny application with thirteen boundaries.
     state through compact cards, dialogs, and downloadable panels.
 13. `catalog.R` also holds the guide, which maps plain situations to methods.
     The directory draws it and a test checks that it reaches every method.
+14. `manuscript.R` turns a result into numbered tables, sentences, and
+    references in one style, and `manuscript_writers.R` lays that single
+    document out for each file type. Numbers are formatted only in the first.
+15. `preparation.R` holds labels and preparation steps. A step is stored as a
+    description, never as code. One function turns it into R, and the app runs
+    that same text, so the exported script is what happened. Labels are applied
+    by renaming columns before a method runs.
+16. `planning.R` holds the sample size formulas. It never sees the loaded data.
+17. `collection.R` joins saved results into one document through the same
+    blocks and writers a single result uses, and builds the side-by-side table.
 
 The interface does not contain statistical formulas. The engines do not
 contain HTML. This keeps statistical review separate from interface review.
@@ -89,5 +99,7 @@ The `.daybreak.rds` format is a compressed RDS list with a format marker and an
 integer schema. Opening a file requires the marker, supported schema, a data
 frame with unique column names, a catalog method, list-shaped roles and
 settings, and a result whose method matches the saved choice. Daybreak never
-uses `load()` for these files. An unrelated or incomplete RDS object is refused
+uses `load()` for these files. Labels, preparation steps with the data they
+start from, and the collection are optional fields, so earlier files still
+open. Each is checked before it is used. An unrelated or incomplete RDS object is refused
 before the active workspace changes.

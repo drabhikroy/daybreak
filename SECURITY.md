@@ -22,6 +22,12 @@ Session files and `.rds` or `.RData` data files are refused on R
 releases before 4.4.0, where reading such a file can run code hidden
 inside it (CVE-2024-27322).
 
+Preparation steps are kept in a session as descriptions, such as a
+column, a comparison, and a number, and never as R code. A step read
+from a file must match one of the four known kinds and name columns
+that exist, and every name and value in it is quoted before the app
+turns it into R.
+
 Column names are data. Every name written into an exported R script is
 quoted as a string or a backticked name by one pair of functions, so a
 name that contains quotes or backticks cannot close its quoting and run

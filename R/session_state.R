@@ -24,7 +24,8 @@ new_daybreak_session <- function(data, data_name, data_source, sample_id, method
                                  original_data = NULL, original_data_name = NULL,
                                  imputation_label = NULL, imputation_columns = character(0),
                                  imputation_filled = 0L, theme = "dark", palette = "standard",
-                                 app_version = DAYBREAK_VERSION) {
+                                 app_version = DAYBREAK_VERSION, base_data = NULL, steps = list(),
+                                 labels = character(0), collection = list()) {
   list(
     format = DAYBREAK_SESSION_FORMAT,
     schema = DAYBREAK_SESSION_SCHEMA,
@@ -45,6 +46,10 @@ new_daybreak_session <- function(data, data_name, data_source, sample_id, method
     imputation_label = imputation_label,
     imputation_columns = imputation_columns %||% character(0),
     imputation_filled = as.integer(imputation_filled %||% 0L),
+    base_data = base_data,
+    steps = steps %||% list(),
+    labels = labels %||% character(0),
+    collection = collection %||% list(),
     theme = if (identical(theme, "light")) "light" else "dark",
     palette = if (palette %in% c("standard", "protanopia", "deuteranopia", "tritanopia", "monochrome")) palette else "standard"
   )
@@ -77,6 +82,17 @@ validate_daybreak_session <- function(x) {
   if (length(x$method_id) != 1L || is.na(x$method_id) || !x$method_id %in% names(ANALYSES)) {
     stop("The saved statistical method is not available in this release.")
   }
+  # These fields were added after the first release, so a file without them is
+  # an older file and not a damaged one.
+  if (length(x$steps)) {
+    if (!is.data.frame(x$base_data) || !nrow(x$base_data)) stop("The session lists preparation steps without the data they start from.")
+    validate_steps(x$steps, names(x$base_data))
+  }
+  if (length(x$labels)) {
+    if (!is.character(x$labels) || is.null(names(x$labels))) stop("The saved labels are not readable.")
+    clean_labels(x$labels, names(x$data))
+  }
+  if (length(x$collection)) validate_collection(x$collection)
   if (!is.list(x$roles) || !is.list(x$options)) {
     stop("The saved column roles or settings are incomplete.")
   }

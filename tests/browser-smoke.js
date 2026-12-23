@@ -52,6 +52,7 @@ const dom = new JSDOM(`
         </div>
       </div>
     </div>
+    <button data-collection="up:3">Move up</button>
     <button class="model-card" data-model="gemma3:4b">Gemma</button>
     <button id="run_analysis">Run</button>
   </body>
@@ -162,5 +163,8 @@ check(document.querySelector('[data-tour-slide="3"]').classList.contains("is-act
 
 document.querySelector(".model-card").click();
 check(window.__inputs.model_choice === "gemma3:4b", "A model card did not report its model");
+
+document.querySelector("[data-collection]").click();
+check(window.__inputs.collection_action === "up:3", "A collection button did not report its action");
 
 console.log("Browser interactions passed");

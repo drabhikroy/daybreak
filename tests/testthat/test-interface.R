@@ -39,7 +39,7 @@ testthat::test_that("the saved theme is sent again once Shiny is connected", {
 testthat::test_that("a quick start runs on the server and through the one run path", {
   testthat::expect_match(app_text(), "state$pending_run <- method_id", fixed = TRUE)
   testthat::expect_match(app_text(), "isolate(execute_run())", fixed = TRUE)
-  testthat::expect_identical(lengths(regmatches(app_text(), gregexpr("run_analysis(method_id, data, roles, opts)", app_text(), fixed = TRUE))), 1L)
+  testthat::expect_identical(lengths(regmatches(app_text(), gregexpr("run_labeled_analysis(method_id, data, roles, opts, state$labels)", app_text(), fixed = TRUE))), 1L)
   testthat::expect_false(grepl("invalidateLater", app_text(), fixed = TRUE))
 })
 

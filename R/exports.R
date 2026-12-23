@@ -254,7 +254,7 @@ reproduction_script <- function(result) {
     "# Reproducible analysis exported from Daybreak.",
     sprintf("# Method: %s", method_name(result$method)),
     "# Replace the path below with the source data file used in the app.",
-    "", "df <- read.csv(\"your_data.csv\", check.names = FALSE)", ""
+    "", "df <- read.csv(\"your_data.csv\", check.names = FALSE)", "", preparation_code(result), label_code(result)
   )
   c(header, result$code, second_evidence_code(result), "", "# Session details", "sessionInfo()")
 }

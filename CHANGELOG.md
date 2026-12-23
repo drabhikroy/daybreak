@@ -1,7 +1,49 @@
 # Changes
 
-## Unreleased
+## 1.1.0 - 2026-12-23
 
+- Fixed the verdict on every regression. It was judged on the intercept, so a
+  model with nothing to show could still read Clear signal. It now reads the
+  same predictor the two written readings describe, the indirect path in a
+  mediation model, and the interaction in a moderation model. The estimates,
+  intervals, and p-values were right.
+- Fixed opening a saved session, which stopped the app.
+- The note under a figure now describes the marks in that figure. For
+  regressions and several other methods it described the idea behind the method.
+- The verdict now says what was found in one sentence, with the column names,
+  and the figure sits right under it.
+- Added labels for columns. Tables, figures, sentences, exports, and the R
+  script all use them, and labels stored in SPSS, Stata, and SAS files can be
+  filled in with one press.
+- Added Filter or recode. Rows can be kept or dropped, categories combined,
+  numbers cut into bands, and codes treated as categories. Each step is written
+  into the R script and the methods paragraph.
+- Added a Collection. Saved results become one document with tables and figures
+  numbered straight through, and two to five regressions can share one table.
+- Added Plan a study, which works out sample size, power, or the smallest
+  effect a study could find for nine designs, with clusters and dropout.
+- Added six methods: Characteristics by group (Table 1), three for survey
+  weights, strata, and clusters, and two regressions that pool results over
+  filled-in copies of the data. There are now 62, and twelve examples.
+- Session files keep the labels, the preparation steps, and the collection.
+  Files from 1.0.0 still open.
+- Merged the two data strips into one card, gave tables readable headings,
+  raised the smallest text to 12 pixels, made menu arrows visible in both
+  themes, and shortened the opening screen.
+- Added Export for a paper. Any result can be downloaded in APA, MLA, Chicago,
+  AMA, or IEEE style as Word, PDF, HTML, or LaTeX, or as PNG, TIFF, JPEG, SVG,
+  or EPS pictures of each table and figure. It writes the results sentences,
+  numbers and titles the tables and figure, adds the software references, and
+  shows a preview first. Word and PDF files need neither Pandoc nor TeX.
+- Added a Copy text and tables button that keeps the formatting when pasted
+  into a word processor.
+- Added group sizes, means, standard deviations, and medians beside every
+  group comparison.
+- Fixed tables that were worked out but never shown, including pairwise
+  comparisons after an ANOVA, follow-up tests, loadings, cluster centers, and
+  variance components. They are now under Exact values.
+- Figure downloads start at 300 dpi and the standard canvas instead of screen
+  quality and a square.
 - Help and messages use American spelling and plainer words, for example
   "afterward" and "malicious file".
 - Every GitHub Action is pinned to a full commit, the workflows can only read

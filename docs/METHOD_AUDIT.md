@@ -1,7 +1,7 @@
 # Calculation audit
 
-Release: 1.0.0  
-Review date: 2026-11-16
+Release: 1.1.0  
+Review date: 2026-12-23
 
 This table records the calculation path, the main data checks, and where its
 regression test runs. “Base R” means the test needs nothing beyond base R and
@@ -14,6 +14,7 @@ has installed the named package.
 | Numeric summaries | Base summaries by variable and optional group | Numeric type, missing and all-missing groups | Base R |
 | Counts and percentages | `table` with within-split denominators | Required columns, missing category retained | Base R |
 | Missing data profile | Column and row-pattern counts | Nonempty data, required columns | Base R |
+| Characteristics by group | Column summaries, standardized differences, optional tests | Column types, group sizes, blanks counted per row | Base R against formulas |
 | One-sample t | `t.test` | Complete rows, variation, reference and confidence range | Base R against `t.test` |
 | Independent t | Welch or pooled `t.test` | Two groups, two rows per group, variation | Base R |
 | Paired t | Paired `t.test` | Complete pairs, change variation | Base R |
@@ -57,6 +58,11 @@ has installed the named package.
 | Cox proportional hazards | `coxph` and `cox.zph` | Nonnegative time, model rank, events beyond coefficient count | Package test |
 | ARIMA | `arima` and Ljung-Box residual check | Unique regular time, p-d-q and frequency range, convergence | Base R, including calendar months |
 | Random-effects meta-analysis | `metafor::rma` with REML and `predict` | Three studies, positive standard errors, study count and heterogeneity checks | Package test against the published BCG values |
+| Weighted averages and percentages | `survey::svymean`, `svyciprop`, `svyby` | Positive weights, single-unit strata, uneven weights | Package test against `survey` called directly |
+| Weighted linear regression | `survey::svyglm` | As above, design degrees of freedom, rank | Package test against `survey` called directly |
+| Weighted logistic regression | `survey::svyglm`, quasibinomial | As above, two outcomes | Package test against `survey` called directly |
+| Linear regression with gaps filled | `mice`, then `lm` on each copy and `pool` | Share of blanks, copies, isolated seed | Package test against Rubin's rules worked by hand |
+| Logistic regression with gaps filled | `mice`, then `glm` on each copy and `pool` | As above, two outcomes | Package test |
 | Classification tree | `rpart` | Stratified holdout, category size, settings, unseen factor levels | Package test |
 | Regression tree | `rpart` | Numeric holdout, settings, unseen factor levels, finite predictions | Package test |
 | Random forest classification | `ranger` | Stratified holdout, tree count, unseen factor levels | Package test |
@@ -69,7 +75,7 @@ has installed the named package.
 | HDBSCAN | `dbscan::hdbscan` | Two varying numeric columns, minimum cluster size | Package test |
 
 The suite also parses generated R code for every result it creates,
-reopens a saved session, builds both writing layers, and checks all 56 method
+reopens a saved session, builds both writing layers, and checks all 62 method
 illustrations. Package-gated tests do not silently skip on a normal Daybreak
 installation because the launcher installs the full package list first.
 
@@ -83,6 +89,11 @@ running the name.
 The Bayes factor reported by seven methods is compared in the suite with a
 direct call to `BayesFactor` for each design, and the weighing of the interval
 and the Bayes factor is tested on data built to land in each verdict.
+
+The sample size calculator is compared with the `pwr` package and with
+`power.prop.test`, and the R code it shows must parse for every design.
+Preparation steps are checked against the same change made directly in R, and
+altered session files that carry an unknown step must be refused.
 
 Two further checks cover the interface. One reads the browser script and the
 server and fails when a message is sent that no handler receives, or when a

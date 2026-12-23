@@ -19,7 +19,8 @@ interval_width_level <- function(result) {
 # distance from 1 rather than distance from 0.
 RATIO_METHODS <- c(
   "logistic_regression", "multinomial_regression", "ordinal_regression",
-  "poisson_regression", "negative_binomial", "hlm_logistic", "cox_regression"
+  "poisson_regression", "negative_binomial", "hlm_logistic", "cox_regression",
+  "survey_logistic", "pooled_logistic"
 )
 
 # Both writing layers headline one coefficient, and they have to headline the
@@ -85,6 +86,11 @@ coverage_sentence <- function(result) {
   if (result$method == "missingness") {
     return(sprintf("The profile inspected all %s rows across the selected columns.", format(result$n_used, big.mark = ",")))
   }
+  if (result$method %in% c("pooled_linear", "pooled_logistic")) {
+    return(sprintf("The analysis used %s rows, of which %s were complete. %s blank cells were filled in each of %s copies.",
+                   format(result$n_used, big.mark = ","), format(result$extras$complete_rows, big.mark = ","),
+                   format(result$extras$blanks, big.mark = ","), result$extras$copies))
+  }
   if (result$n_omitted > 0) {
     sprintf("The analysis used %s complete rows and omitted %s rows because at least one required value was missing.",
             format(result$n_used, big.mark = ","), format(result$n_omitted, big.mark = ","))
@@ -127,6 +133,16 @@ generic_inference <- function(result, estimate_label = "estimate") {
 # so the paragraph states what was summarized and how much was missing rather
 # than reaching for language about evidence.
 describe_narrative <- function(result) {
+  if (result$method == "table_one") {
+    gaps <- unlist(result$extras$gaps)
+    gaps <- gaps[is.finite(gaps)]
+    lead <- sprintf("%d characteristics are listed for %s rows%s.", length(result$extras$variables), format(result$n_used, big.mark = ","),
+                    if (nzchar(result$extras$group)) sprintf(", overall and across %d groups of %s", length(result$extras$sets) - 1L, result$extras$group) else "")
+    finding <- if (length(gaps)) sprintf("The largest standardized difference was %s, for %s.", fmt_num(max(gaps), 2), names(gaps)[which.max(gaps)])
+      else "Numeric columns are summarized by center and spread, and categorical columns by count and percentage."
+    return(list(lead = lead, finding = finding,
+                uncertainty = "No tests are reported here on purpose. A p-value in a table of characteristics mostly reflects sample size, and it does not say whether a gap is large enough to matter."))
+  }
   if (result$method == "descriptives") {
     d <- result$estimates
     first <- d[1, ]
@@ -265,10 +281,11 @@ model_narrative <- function(result) {
                 uncertainty = "Model conclusions depend on the stated form and assumptions."))
   }
   is_ratio <- result$method %in% RATIO_METHODS
+  shown <- ms_term(as.character(row$Term[1]), result$extras$predictors)
   label <- if (is_ratio) ratio_noun(result$method) else "coefficient"
   lead <- paste(
     interval_sentence(row$Estimate[1], row$Lower[1], row$Upper[1],
-                      paste(label, "for", row$Term[1]), interval_width_level(result)),
+                      paste(label, "for", shown), interval_width_level(result)),
     evidence_sentence(row$p[1], row$Lower[1], row$Upper[1], null = if (is_ratio) 1 else 0)
   )
   finding <- if (is_ratio) {
@@ -278,6 +295,33 @@ model_narrative <- function(result) {
   }
   list(lead = lead, finding = finding,
        uncertainty = "The model describes conditional associations. A causal reading needs a design that supports it, correct time order, and adequate control of shared causes.")
+}
+
+# Weighted and pooled models read like any other coefficient table, with one
+# more sentence about what the weighting or the filling did to the answer.
+design_narrative <- function(result) {
+  if (result$method == "survey_means") {
+    e <- result$estimates[1, ]
+    value <- function(x) if (e$Measure == "Share") fmt_pct(x) else fmt_num(x)
+    lead <- sprintf("The weighted %s of %s%s was %s%s.", if (e$Measure == "Share") "share" else "mean",
+                    if (e$Measure == "Share") sprintf("%s in %s", e$Category, e$Variable) else e$Variable, if (e$Group != "All rows") paste0(" for ", e$Group) else "", value(e$Estimate),
+                    if (is.finite(e$Lower)) sprintf(", with a %s%% confidence interval from %s to %s", conf_percent(result$conf_level), value(e$Lower), value(e$Upper)) else "")
+    return(list(lead = lead, finding = sprintf("Without the weights the same figure would have been %s.", value(e$Unweighted)),
+                uncertainty = "Weights correct for who was invited and who answered, as far as the survey's designers could measure it. They cannot correct for a reason to stay away that nobody recorded."))
+  }
+  body <- model_narrative(result)
+  row <- primary_model_row(result)
+  if (result$method %in% c("survey_linear", "survey_logistic")) {
+    beside <- result$extras$unweighted
+    plain <- beside$Unweighted[match(row$Term[1], beside$Term)]
+    body$finding <- paste(body$finding, sprintf("Without the weights, the same %s would have been %s.", if (result$method == "survey_logistic") "odds ratio" else "coefficient", fmt_num(plain, 3)))
+  } else {
+    beside <- result$extras$complete_case
+    plain <- beside$Complete_rows_only[match(row$Term[1], beside$Term)]
+    body$finding <- paste(body$finding, sprintf("Using only the %s complete rows, it would have been %s.", format(result$extras$complete_rows, big.mark = ","), fmt_num(plain, 3)))
+    body$uncertainty <- paste("Pooling assumes that the chance of a value being missing depends only on columns included here.", body$uncertainty)
+  }
+  body
 }
 
 agreement_narrative <- function(result) {
@@ -405,7 +449,7 @@ machine_learning_narrative <- function(result) {
 build_narrative <- function(result) {
   spec <- ANALYSES[[result$method]]
   family <- spec$family
-  body <- if (identical(result$method, "agreement")) agreement_narrative(result) else if (identical(result$method, "meta_analysis")) meta_narrative(result) else if (identical(spec$kind, "machine_learning")) machine_learning_narrative(result) else if (family == "Describe") describe_narrative(result) else if (family == "Compare groups") comparison_narrative(result) else if (family == "Study relationships") relationship_narrative(result) else if (family %in% c("Build a model", "Study clustered or repeated data")) model_narrative(result) else if (family %in% c("Study several outcomes", "Study scales and latent variables")) latent_narrative(result) else time_narrative(result)
+  body <- if (family %in% c("Use survey weights", "Model data with gaps")) design_narrative(result) else if (identical(result$method, "agreement")) agreement_narrative(result) else if (identical(result$method, "meta_analysis")) meta_narrative(result) else if (identical(spec$kind, "machine_learning")) machine_learning_narrative(result) else if (family == "Describe") describe_narrative(result) else if (family == "Compare groups") comparison_narrative(result) else if (family == "Study relationships") relationship_narrative(result) else if (family %in% c("Build a model", "Study clustered or repeated data")) model_narrative(result) else if (family %in% c("Study several outcomes", "Study scales and latent variables")) latent_narrative(result) else time_narrative(result)
   cards <- list(
     list(title = "What the numbers say", body = body$finding, tone = "finding"),
     list(title = "How much data entered", body = coverage_sentence(result), tone = "data"),

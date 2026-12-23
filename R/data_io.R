@@ -201,6 +201,12 @@ SAMPLES <- list(
     note = "Thirteen trials of the BCG vaccine against tuberculosis, one row per trial with a log risk ratio and its standard error. Useful for meta-analysis.",
     method = "meta_analysis",
     requires = "metafor"
+  ),
+  schools = list(
+    name = "California school performance",
+    note = "A stratified sample of 200 schools from 2000, with a weight that says how many schools each one stands for. Useful for weighted averages and weighted regression.",
+    method = "survey_means",
+    requires = "survey"
   )
 )
 
@@ -282,6 +288,22 @@ sample_bcg <- function() {
   d
 }
 
+# The stratified sample of California schools that ships with the survey
+# package. Elementary schools were sampled more thinly than their number, so
+# the weighted and unweighted averages differ, which is what makes it a useful
+# first example of a weight.
+sample_schools <- function() {
+  shelf <- new.env()
+  utils::data("api", package = "survey", envir = shelf)
+  d <- shelf$apistrat
+  data.frame(
+    level = factor(c(E = "Elementary", M = "Middle", H = "High")[as.character(d$stype)], levels = c("Elementary", "Middle", "High")),
+    score_1999 = d$api99, score_2000 = d$api00, enrollment = d$enroll,
+    free_meals_percent = d$meals, english_learners_percent = d$ell,
+    met_growth_target = d$sch.wide, weight = d$pw
+  )
+}
+
 # The built-in examples ------------------------------------------------------
 #
 # Each sample exists to demonstrate a particular method, and each one is
@@ -315,6 +337,7 @@ load_sample <- function(id) {
     ),
     diagnoses = sample_diagnoses(),
     bcg = sample_bcg(),
+    schools = sample_schools(),
     stop("Unknown sample.")
   )
   clean_imported_data(x)

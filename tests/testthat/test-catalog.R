@@ -14,7 +14,7 @@ testthat::test_that("catalog ids and role ids are unique", {
 })
 
 testthat::test_that("the release contains the documented method count", {
-  testthat::expect_equal(length(ANALYSES), 56)
+  testthat::expect_equal(length(ANALYSES), 62)
   testthat::expect_equal(sum(vapply(ANALYSES, function(x) x$kind == "machine_learning", logical(1))), 13)
 })
 

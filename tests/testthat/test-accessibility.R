@@ -72,7 +72,7 @@ testthat::test_that("browser controls and help are present", {
   testthat::expect_match(app, 'class = "brand-symbol"', fixed = TRUE)
   testthat::expect_match(app, 'href = "icons/daybreak-icon-transparent.svg"', fixed = TRUE)
   testthat::expect_match(app, 'class = "workflow-card"', fixed = TRUE)
-  testthat::expect_match(app, 'uiOutput("data_preview_inline")', fixed = TRUE)
+  testthat::expect_match(app, 'tags$details(id = "data-preview"', fixed = TRUE)
   testthat::expect_match(helpers, "methods_directory_ui", fixed = TRUE)
   testthat::expect_match(helpers, "static_dialog_ui", fixed = TRUE)
   testthat::expect_match(helpers, "landing_page_ui", fixed = TRUE)
@@ -137,7 +137,7 @@ testthat::test_that("footer states the version and license", {
 
   version_file <- paste(readLines(project_path("R/version.R"), warn = FALSE), collapse = "\n")
 
-  testthat::expect_match(version_file, 'DAYBREAK_VERSION <- "1.0.0"', fixed = TRUE)
+  testthat::expect_match(version_file, 'DAYBREAK_VERSION <- "1.1.0"', fixed = TRUE)
   testthat::expect_match(app, "DAYBREAK_VERSION", fixed = TRUE)
   testthat::expect_match(app, "Copyright Abhik Roy", fixed = TRUE)
   testthat::expect_match(app, "PolyForm Noncommercial License 1.0.0", fixed = TRUE)
@@ -210,7 +210,7 @@ testthat::test_that("every package named by app code is covered by the installer
   library_hits <- regmatches(source_text, gregexpr("library\\([A-Za-z][A-Za-z0-9.]*\\)", source_text, perl = TRUE))[[1]]
   library_packages <- gsub("^library\\(|\\)$", "", library_hits)
   used <- unique(c(namespace_packages, library_packages))
-  base_packages <- c("datasets", "grDevices", "methods", "parallel", "stats", "tools", "utils")
+  base_packages <- c("datasets", "grDevices", "grid", "methods", "parallel", "stats", "tools", "utils")
   used <- setdiff(used, base_packages)
   installer <- paste(readLines(project_path("install.R"), warn = FALSE), collapse = "\n")
 

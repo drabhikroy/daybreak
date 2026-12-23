@@ -19,6 +19,9 @@ run_analysis <- function(method_id, data, roles, options = list()) {
   if (method_id %in% c("hlm_linear", "hlm_logistic")) {
     duplicate_check_roles <- setdiff(duplicate_check_roles, "random_slope")
   }
+  # A stratum describes how the sample was drawn and is often also a sensible
+  # predictor, so a design column may appear twice.
+  if (identical(spec$family, "Use survey weights")) duplicate_check_roles <- setdiff(duplicate_check_roles, c("strata", "psu"))
   column_roles <- roles[duplicate_check_roles]
   selected <- unlist(column_roles, use.names = FALSE)
   selected <- selected[nzchar(selected)]
@@ -38,6 +41,20 @@ run_analysis <- function(method_id, data, roles, options = list()) {
   result$conf_level <- result$extras$interval_level %||%
     tryCatch(confidence_level(options), error = function(e) 0.95)
   result$evidence <- second_evidence(result)
+  clean_term_names(result)
+}
+
+# R wraps a column name in backticks when it holds a space or a symbol, and the
+# marks end up in the coefficient table. They are R punctuation and not part of
+# the name, so they come off before anyone reads them.
+clean_term_names <- function(result) {
+  if (any(grepl("`", unlist(result$extras[c("predictors", "focal", "moderator", "controls", "factors", "outcome")]), fixed = TRUE))) return(result)
+  strip <- function(table) {
+    if (is.data.frame(table) && "Term" %in% names(table)) table$Term <- gsub("`", "", table$Term, fixed = TRUE)
+    table
+  }
+  for (part in c("estimates", "tests", "plot_data")) result[[part]] <- strip(result[[part]])
+  result$extras <- lapply(result$extras, strip)
   result
 }
 

@@ -88,6 +88,42 @@ sun_scale <- function(style, aesthetic = c("color", "fill"), discrete = TRUE) {
   ggplot2::scale_fill_gradient2(low = style$colors[2], mid = style$surface, high = style$colors[1], midpoint = 0)
 }
 
+# The note under a figure has to describe the marks in that figure. The everyday
+# explanation has a passage on picturing the result, which is about the idea
+# behind the method, and for many methods that is not what the figure shows.
+# Kinds that are missing here are the ones where the two already agree.
+figure_note <- function(result, otherwise = "") {
+  e <- result$extras
+  outcome <- e$outcome %||% "the outcome"
+  crossed <- function(of) sprintf("Each dot is one %s, and the line through it is the range that fits these rows. A line that crosses the dashed mark means no effect is still possible.", of)
+  switch(result$plot_kind,
+    distributions = "Each curve shows where the values of one column gather. A taller part means more rows there, and a wide curve means the values are spread out.",
+    frequencies = "Each bar is one category, and its height is the share of rows in it.",
+    missingness = "Each bar is one column. A longer bar means more of its cells are blank.",
+    one_numeric = sprintf("The bars count how often each range of %s occurs. The dashed line marks the average.", outcome),
+    group_numeric = sprintf("Each shape is one group, and it is widest where the values gather. The dots are single rows, and the box covers the middle half of the group with a line at the median. Compare how high the boxes sit for %s, then how much they overlap.", outcome),
+    paired = "Each line joins the two values from one row. If most lines slope the same way, the change is consistent.",
+    repeated = sprintf("Each faint line follows one case. The bright line joins the average %s at each condition.", outcome),
+    contingency = "Each square counts the rows with that pair of categories. A deeper color means more rows.",
+    proportion = if (identical(result$method, "one_proportion")) "The height of each bar is a share of the rows. The dashed line is the share it is compared with." else "The height of each bar is a share of the rows in that group.",
+    correlation = "Each square is one pair of columns. A value near 1 means they rise together, near -1 means one falls as the other rises, and near 0 means no steady line.",
+    partial = "Each dot is one row after the control columns have been accounted for. The line shows the link that is left, and the band shows how uncertain it is.",
+    regression = , mixed = "This is a check on the model and not the finding itself. Each dot is one row, placed by what the model expected and how far off it was. A flat, even cloud around the dashed line is what you want. A curve or a funnel means the model misses something.",
+    logistic = "This is a check on the model and not the finding itself. Each dot is a set of rows with similar predictions. Dots near the dashed line mean the predicted chances match what happened.",
+    count_model = "Each dot is one row, placed by the count the model expected and the count recorded. Dots near the dashed line are close guesses.",
+    classification = "Each square counts rows by the category recorded and the category the model chose. The rows running from corner to corner, where the two agree, are the correct ones.",
+    multivariate = "Each dot is one row, placed by the first two outcomes. Colors that sit apart mean the groups differ on them.",
+    pca = "Each dot is one row. Dots close together have similar values across all the chosen columns.",
+    loadings = "Each square shows how closely one item follows one shared pattern. Values far from 0, in either direction, mark the items that belong to it.",
+    reliability = "Each dot shows how well one item moves with the rest of the scale. An item near 0 does not fit with the others.",
+    lavaan = , mediation = crossed("path in the model"),
+    growth = sprintf("Each faint line follows one unit. The bright line is the average %s the model expects at each time.", outcome),
+    survival = "Each line is the share of cases still without the event. It drops when an event happens, and the band shows how uncertain it is.",
+    forest = , coefficients = crossed("predictor, or one category compared with the comparison group"),
+    table_one = if (length(unlist(e$gaps))) "Each dot is one characteristic, placed by how far apart the groups are on it. Dots past the dashed line differ by more than a tenth of a standard deviation, a common point at which a difference is worth noting." else "Each panel shows one column. The table has the exact values.",
+    otherwise)
+}
+
 # Figures ------------------------------------------------------------------
 #
 # Dispatch by plot_kind rather than by method, because several methods share a
@@ -131,6 +167,9 @@ analysis_plot <- function(result, mode = "dark", palette = "standard") {
     equivalence = plot_equivalence(result, style),
     agreement = plot_agreement(result, style),
     meta = plot_meta(result, style),
+    table_one = plot_table_one(result, style),
+    survey_means = plot_survey_means(result, style),
+    coefficients = plot_coefficients(result, style),
     ggplot2::ggplot() + ggplot2::annotate("text", x = 0, y = 0, label = "No chart is available for this result.")
   )
   p + theme_daybreak(style)
@@ -476,12 +515,72 @@ plot_survival <- function(result, style) {
 plot_forest <- function(result, style) {
   d <- result$plot_data
   d <- d[d$Term != "(Intercept)", , drop = FALSE]
+  d$Term <- vapply(d$Term, ms_term, character(1), predictors = result$extras$predictors)
   interval_label <- sprintf("%s%% intervals", round(100 * (result$extras$conf_level %||% 0.95)))
   ggplot2::ggplot(d, ggplot2::aes(x = .data$Estimate, y = stats::reorder(.data$Term, .data$Estimate))) +
     ggplot2::geom_vline(xintercept = 1, color = style$muted, linetype = "22") +
     ggplot2::geom_errorbarh(ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$colors[2], height = 0) +
     ggplot2::geom_point(color = style$colors[1], size = 2.8) +
     ggplot2::scale_x_log10() + ggplot2::labs(title = paste("Hazard ratios with", interval_label), x = "Hazard ratio, log scale", y = NULL)
+}
+
+# Two groups are compared on one scale for every characteristic. Any other
+# table falls back to a small panel per column.
+plot_table_one <- function(result, style) {
+  gaps <- unlist(result$extras$gaps); gaps <- gaps[is.finite(gaps)]
+  if (length(gaps)) {
+    d <- data.frame(Variable = names(gaps), Gap = unname(gaps))
+    return(ggplot2::ggplot(d, ggplot2::aes(x = .data$Gap, y = stats::reorder(.data$Variable, .data$Gap))) +
+      ggplot2::geom_vline(xintercept = 0.1, color = style$muted, linetype = "22") +
+      ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$Gap, yend = stats::reorder(.data$Variable, .data$Gap)), color = style$colors[2], linewidth = 0.8) +
+      ggplot2::geom_point(color = style$colors[1], size = 3.4) +
+      ggplot2::scale_x_continuous(limits = c(0, max(0.25, max(gaps) * 1.08)), expand = ggplot2::expansion(mult = c(0, 0.04))) +
+      ggplot2::labs(title = "How far apart the groups are", subtitle = "The dashed line marks a tenth of a standard deviation.", x = "Standardized difference", y = NULL))
+  }
+  d <- result$plot_data
+  if (length(result$extras$sets) > 1L) d <- d[d$Set != "Total", , drop = FALSE]
+  d$Set <- factor(d$Set, levels = result$extras$sets)
+  numeric <- d[d$Kind == "numeric", , drop = FALSE]
+  if (nrow(numeric)) {
+    numeric$SD[is.na(numeric$SD)] <- 0
+    return(ggplot2::ggplot(numeric, ggplot2::aes(x = .data$Set, y = .data$Mean)) +
+      ggplot2::geom_linerange(ggplot2::aes(ymin = .data$Mean - .data$SD, ymax = .data$Mean + .data$SD), color = style$colors[2], linewidth = 0.9) +
+      ggplot2::geom_point(color = style$colors[1], size = 3) + ggplot2::facet_wrap(~Variable, scales = "free_y") +
+      ggplot2::labs(title = "Averages by group", subtitle = "Lines reach one standard deviation either side of the mean.", x = NULL, y = "Mean"))
+  }
+  ggplot2::ggplot(d, ggplot2::aes(x = .data$Level, y = .data$Percent, fill = .data$Set)) +
+    ggplot2::geom_col(position = ggplot2::position_dodge(width = 0.82), width = 0.72) + ggplot2::coord_flip() +
+    ggplot2::facet_wrap(~Variable, scales = "free_y") + ggplot2::scale_y_continuous(labels = scales::percent_format()) + sun_scale(style, "fill") +
+    ggplot2::labs(title = "Categories by group", x = NULL, y = "Percent", fill = NULL)
+}
+
+# The hollow mark is the unweighted figure, so the work the weights did can be
+# seen and not only read about.
+plot_survey_means <- function(result, style) {
+  d <- result$plot_data
+  category <- if ("Category" %in% names(d)) d$Category else NA_character_
+  d$Panel <- ifelse(d$Measure == "Share", paste(d$Variable, "(share)"), d$Variable)
+  d$Row <- ifelse(is.na(category), d$Group, ifelse(d$Group == "All rows", category, paste(category, d$Group, sep = ", ")))
+  ggplot2::ggplot(d, ggplot2::aes(x = .data$Estimate, y = .data$Row)) +
+    ggplot2::geom_errorbarh(ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$colors[2], height = 0, linewidth = 0.9, na.rm = TRUE) +
+    ggplot2::geom_point(ggplot2::aes(x = .data$Unweighted, shape = "Unweighted"), color = style$muted, size = 3.2, stroke = 1) +
+    ggplot2::geom_point(ggplot2::aes(shape = "Weighted"), color = style$colors[1], size = 3) +
+    ggplot2::scale_shape_manual(values = c(Weighted = 16, Unweighted = 1)) + ggplot2::facet_wrap(~Panel, scales = "free") +
+    ggplot2::labs(title = "Population estimates", subtitle = sprintf("Lines show %s%% confidence intervals.", conf_percent(result$conf_level)), x = NULL, y = NULL, shape = NULL)
+}
+
+plot_coefficients <- function(result, style) {
+  d <- result$plot_data
+  d <- d[d$Term != "(Intercept)", , drop = FALSE]
+  d$Term <- vapply(d$Term, ms_term, character(1), predictors = result$extras$predictors)
+  ratio <- result$method %in% RATIO_METHODS
+  p <- ggplot2::ggplot(d, ggplot2::aes(x = .data$Estimate, y = stats::reorder(.data$Term, .data$Estimate))) +
+    ggplot2::geom_vline(xintercept = if (ratio) 1 else 0, color = style$muted, linetype = "22") +
+    ggplot2::geom_errorbarh(ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$colors[2], height = 0, linewidth = 0.9) +
+    ggplot2::geom_point(color = style$colors[1], size = 3) +
+    ggplot2::labs(title = if (ratio) "Odds ratios" else "Change in the outcome for each predictor", subtitle = sprintf("Lines show %s%% confidence intervals.", conf_percent(result$conf_level)),
+                  x = if (ratio) "Odds ratio, log scale" else "Coefficient", y = NULL)
+  if (ratio) p + ggplot2::scale_x_log10() else p
 }
 
 plot_time_series <- function(result, style) {
