@@ -119,7 +119,8 @@ whole results section or only the tables, the figure, or the text, and check
 the preview before you download it.
 
 - Word, PDF, HTML, and LaTeX files hold the whole section
-- PNG, TIFF, JPEG, SVG, and EPS give each table and figure as its own picture
+- PNG, TIFF, JPEG, SVG, and EPS give each table and figure as its own picture.
+  EPS needs [XQuartz](https://www.xquartz.org) on a Mac, and the others do not
 - Copy text and tables puts them on the clipboard with their formatting
 - Numbering, decimal places, and a grayscale figure can be set
 

@@ -166,9 +166,27 @@ testthat::test_that("every file type is written with the right signature", {
   testthat::expect_identical(signature(write("jpg", one))[1:2], as.raw(c(0xff, 0xd8)))
   testthat::expect_true(rawToChar(signature(write("tiff", one))[1:2]) %in% c("II", "MM"))
   testthat::expect_match(paste(readLines(write("svg", one), warn = FALSE), collapse = " "), "<svg", fixed = TRUE)
-  if (isTRUE(unname(capabilities("cairo")))) testthat::expect_identical(rawToChar(signature(write("eps", one))), "%!PS")
+  if (cairo_works()) testthat::expect_identical(rawToChar(signature(write("eps", one))), "%!PS")
   # A device left open would swallow the next figure the app tries to show.
   testthat::expect_identical(length(grDevices::dev.list()), before)
+})
+
+# R can report Cairo as present when its library cannot load, which is the usual
+# state of a Mac without XQuartz.
+testthat::test_that("graphics that cannot start give a message and spare open figures", {
+  grDevices::pdf(NULL)
+  mine <- grDevices::dev.cur()
+  testthat::expect_error(with_device(function() NULL, grid::grid.newpage()), "could not start the graphics", fixed = TRUE)
+  testthat::expect_identical(grDevices::dev.cur(), mine)
+  known <- cairo_state$works
+  cairo_state$works <- NULL
+  cairo_works()
+  testthat::expect_identical(grDevices::dev.cur(), mine)
+  cairo_state$works <- FALSE
+  one <- build_manuscript(tooth_result(), "apa", "figure")
+  testthat::expect_error(write_manuscript(one, tempfile(fileext = ".eps"), "eps"), "XQuartz", fixed = TRUE)
+  cairo_state$works <- known
+  grDevices::dev.off(mine)
 })
 
 testthat::test_that("the Word file holds readable parts and escapes hostile names", {

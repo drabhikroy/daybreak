@@ -512,6 +512,26 @@ ms_pieces_block <- function(block, style, width, leading) {
     })
 }
 
+# capabilities("cairo") says how R was built. On a Mac without XQuartz it still
+# says yes, and then the device fails to load with only a warning and no file
+# appears. Opening one is the only reliable way to know, and once is enough.
+cairo_state <- new.env(parent = emptyenv())
+cairo_works <- function() {
+  if (is.null(cairo_state$works)) {
+    scratch <- tempfile(fileext = ".pdf")
+    previous <- grDevices::dev.cur()
+    cairo_state$works <- isTRUE(unname(capabilities("cairo"))) && tryCatch(suppressWarnings({
+      grDevices::cairo_pdf(scratch, width = 1, height = 1)
+      opened <- !identical(grDevices::dev.cur(), previous)
+      if (opened) grDevices::dev.off()
+      opened
+    }), error = function(e) FALSE)
+    if (previous > 1L && previous %in% grDevices::dev.list()) grDevices::dev.set(previous)
+    unlink(scratch)
+  }
+  cairo_state$works
+}
+
 # A vector device that can set Greek letters and a true minus sign. The plain
 # pdf() device cannot, and Cairo is missing from a Mac without XQuartz, where
 # the system's own Quartz device does the job.
@@ -520,7 +540,7 @@ open_vector_device <- function(path, format, width, height) {
     if (requireNamespace("svglite", quietly = TRUE)) return(svglite::svglite(path, width = width, height = height, bg = "white"))
     return(grDevices::svg(path, width = width, height = height, bg = "white"))
   }
-  cairo <- isTRUE(unname(capabilities("cairo")))
+  cairo <- cairo_works()
   if (format == "eps") {
     if (cairo) return(grDevices::cairo_ps(path, width = width, height = height, onefile = FALSE, bg = "white"))
     stop("EPS export needs Cairo graphics, which come with XQuartz on a Mac. SVG and PDF work without it.")
@@ -555,6 +575,9 @@ with_device <- function(open, code) {
   previous <- grDevices::dev.cur()
   open()
   device <- grDevices::dev.cur()
+  # Some devices fail with a warning and leave the old one current. Carrying on
+  # would spoil a figure that belongs to someone else.
+  if (identical(device, previous)) stop("This computer could not start the graphics needed for that file type. Word and HTML work without them.")
   on.exit({
     if (device %in% grDevices::dev.list()) grDevices::dev.off(device)
     if (previous > 1L && previous %in% grDevices::dev.list()) grDevices::dev.set(previous)
