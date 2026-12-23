@@ -262,9 +262,12 @@ plot_repeated <- function(result, style) {
 # the tile would have to stay readable against every shade the fill scale can
 # produce, and no single text color does that in both themes.
 count_labels <- function(style) {
-  ggplot2::geom_label(ggplot2::aes(label = .data$Count), color = style$text, fill = style$surface,
-                      fontface = "bold", size = 4, label.size = 0,
-                      label.padding = ggplot2::unit(0.32, "lines"), label.r = ggplot2::unit(0.3, "lines"))
+  # The argument for the border was renamed in ggplot2 4.0.0, and each version
+  # warns about the other name.
+  border <- if (utils::packageVersion("ggplot2") >= "4.0.0") list(linewidth = 0) else list(label.size = 0)
+  do.call(ggplot2::geom_label, c(list(
+    ggplot2::aes(label = .data$Count), color = style$text, fill = style$surface, fontface = "bold", size = 4,
+    label.padding = ggplot2::unit(0.32, "lines"), label.r = ggplot2::unit(0.3, "lines")), border))
 }
 
 plot_contingency <- function(result, style) {
@@ -473,7 +476,7 @@ plot_lavaan <- function(result, style) {
   draw <- head(draw[order(abs(draw$Estimate), decreasing = TRUE), ], 24)
   ggplot2::ggplot(draw, ggplot2::aes(x = .data$Estimate, y = stats::reorder(.data$Path, .data$Estimate))) +
     ggplot2::geom_vline(xintercept = 0, color = style$muted, linetype = "22") +
-    ggplot2::geom_errorbarh(ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$colors[2], height = 0) +
+    ggplot2::geom_errorbar(orientation = "y", ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$colors[2], width = 0) +
     ggplot2::geom_point(color = style$colors[1], size = 2.8) +
     ggplot2::labs(title = "Selected model paths", subtitle = "Up to 24 unstandardized paths are ordered by absolute size.", x = "Estimate", y = NULL)
 }
@@ -519,7 +522,7 @@ plot_forest <- function(result, style) {
   interval_label <- sprintf("%s%% intervals", round(100 * (result$extras$conf_level %||% 0.95)))
   ggplot2::ggplot(d, ggplot2::aes(x = .data$Estimate, y = stats::reorder(.data$Term, .data$Estimate))) +
     ggplot2::geom_vline(xintercept = 1, color = style$muted, linetype = "22") +
-    ggplot2::geom_errorbarh(ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$colors[2], height = 0) +
+    ggplot2::geom_errorbar(orientation = "y", ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$colors[2], width = 0) +
     ggplot2::geom_point(color = style$colors[1], size = 2.8) +
     ggplot2::scale_x_log10() + ggplot2::labs(title = paste("Hazard ratios with", interval_label), x = "Hazard ratio, log scale", y = NULL)
 }
@@ -562,7 +565,7 @@ plot_survey_means <- function(result, style) {
   d$Panel <- ifelse(d$Measure == "Share", paste(d$Variable, "(share)"), d$Variable)
   d$Row <- ifelse(is.na(category), d$Group, ifelse(d$Group == "All rows", category, paste(category, d$Group, sep = ", ")))
   ggplot2::ggplot(d, ggplot2::aes(x = .data$Estimate, y = .data$Row)) +
-    ggplot2::geom_errorbarh(ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$colors[2], height = 0, linewidth = 0.9, na.rm = TRUE) +
+    ggplot2::geom_errorbar(orientation = "y", ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$colors[2], width = 0, linewidth = 0.9, na.rm = TRUE) +
     ggplot2::geom_point(ggplot2::aes(x = .data$Unweighted, shape = "Unweighted"), color = style$muted, size = 3.2, stroke = 1) +
     ggplot2::geom_point(ggplot2::aes(shape = "Weighted"), color = style$colors[1], size = 3) +
     ggplot2::scale_shape_manual(values = c(Weighted = 16, Unweighted = 1)) + ggplot2::facet_wrap(~Panel, scales = "free") +
@@ -576,7 +579,7 @@ plot_coefficients <- function(result, style) {
   ratio <- result$method %in% RATIO_METHODS
   p <- ggplot2::ggplot(d, ggplot2::aes(x = .data$Estimate, y = stats::reorder(.data$Term, .data$Estimate))) +
     ggplot2::geom_vline(xintercept = if (ratio) 1 else 0, color = style$muted, linetype = "22") +
-    ggplot2::geom_errorbarh(ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$colors[2], height = 0, linewidth = 0.9) +
+    ggplot2::geom_errorbar(orientation = "y", ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$colors[2], width = 0, linewidth = 0.9) +
     ggplot2::geom_point(color = style$colors[1], size = 3) +
     ggplot2::labs(title = if (ratio) "Odds ratios" else "Change in the outcome for each predictor", subtitle = sprintf("Lines show %s%% confidence intervals.", conf_percent(result$conf_level)),
                   x = if (ratio) "Odds ratio, log scale" else "Coefficient", y = NULL)
@@ -631,7 +634,7 @@ plot_equivalence <- function(result, style) {
                       fill = style$colors[2], alpha = 0.16) +
     ggplot2::geom_vline(xintercept = c(e$Margin_low, e$Margin_high), color = style$colors[2], linetype = "22", linewidth = 0.8) +
     ggplot2::geom_vline(xintercept = 0, color = style$muted, linewidth = 0.5) +
-    ggplot2::geom_errorbarh(ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$text, height = 0.14, linewidth = 1.1) +
+    ggplot2::geom_errorbar(orientation = "y", ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$text, width = 0.14, linewidth = 1.1) +
     ggplot2::geom_point(ggplot2::aes(x = .data$Estimate), color = style$colors[1], shape = 18, size = 7) +
     ggplot2::scale_y_continuous(limits = c(0.5, 1.5), breaks = NULL) +
     ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.22)) +
@@ -676,12 +679,12 @@ plot_meta <- function(result, style) {
                             Prediction_lower = pooled$Prediction_lower, Prediction_upper = pooled$Prediction_upper)
   ggplot2::ggplot(studies, ggplot2::aes(y = .data$Row)) +
     ggplot2::geom_vline(xintercept = 0, color = style$muted, linetype = "22") +
-    ggplot2::geom_errorbarh(ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$muted, height = 0, linewidth = 0.7) +
+    ggplot2::geom_errorbar(orientation = "y", ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper), color = style$muted, width = 0, linewidth = 0.7) +
     ggplot2::geom_point(ggplot2::aes(x = .data$Estimate, size = .data$Weight), color = style$colors[2], shape = 15) +
-    ggplot2::geom_errorbarh(data = summary_row, ggplot2::aes(xmin = .data$Prediction_lower, xmax = .data$Prediction_upper),
-                            color = style$colors[1], alpha = 0.45, height = 0, linewidth = 2.6) +
-    ggplot2::geom_errorbarh(data = summary_row, ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper),
-                            color = style$text, height = 0.3, linewidth = 1) +
+    ggplot2::geom_errorbar(orientation = "y", data = summary_row, mapping = ggplot2::aes(xmin = .data$Prediction_lower, xmax = .data$Prediction_upper),
+                            color = style$colors[1], alpha = 0.45, width = 0, linewidth = 2.6) +
+    ggplot2::geom_errorbar(orientation = "y", data = summary_row, mapping = ggplot2::aes(xmin = .data$Lower, xmax = .data$Upper),
+                            color = style$text, width = 0.3, linewidth = 1) +
     ggplot2::geom_point(data = summary_row, ggplot2::aes(x = .data$Estimate), color = style$colors[1], shape = 18, size = 7) +
     ggplot2::scale_y_discrete(drop = FALSE) +
     ggplot2::scale_size_area(max_size = 6, guide = "none") +
